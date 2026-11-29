@@ -1184,8 +1184,8 @@ async function jobMarine(e, st) {
         z.updated = fc.updated || '';
         z.periods = (fc.periods || []).map(x => ({ name: x.name, text: x.detailedForecast })).filter(x => x.text);
       } catch (err) { notes.push(`${id} forecast: ${String(err.message || err).slice(0, 60)}`); }
-      if (!z.periods.length && type === 'offshore') {
-        try { const o = await offshoreSection(e, id); z.periods = o.periods; z.updated = o.updated || ''; if (!p.name && o.name) z.name = o.name; } catch (err) { notes.push(`${id} OFF text: ${String(err.message || err).slice(0, 60)}`); }
+      if (!z.periods.length) {
+        try { const o = await offshoreSection(e, id, notes); z.periods = o.periods; z.updated = o.updated || ''; if (!p.name && o.name) z.name = o.name; } catch (err) { notes.push(`${id} text: ${String(err.message || err).slice(0, 60)}`); }
       }
       if (z.periods.length) zones.push(z);
     }
@@ -1194,7 +1194,7 @@ async function jobMarine(e, st) {
   if (!zones.length) {
     for (const [id, name, box] of OFF_ZONES) {
       if (lat < box[0] || lat > box[2] || lon < box[1] || lon > box[3]) continue;
-      try { const o = await offshoreSection(e, id); if (o.periods.length) zones.push({ id, name, type: 'offshore', periods: o.periods, updated: o.updated || '' }); else notes.push(`${id}: not in the OFF text`); }
+      try { const o = await offshoreSection(e, id, notes); if (o.periods.length) zones.push({ id, name: o.name || name, type: 'offshore', periods: o.periods, updated: o.updated || '' }); }
       catch (err) { notes.push(`${id} OFF text: ${String(err.message || err).slice(0, 60)}`); }
       if (zones.length) break;
     }
@@ -1214,23 +1214,56 @@ const OFF_ZONES = [
   ['AMZ115', 'Atlantic from 27N to 31N between 70W and 77W', [27, -77, 31, -70]],
   ['AMZ119', 'Atlantic from 22N to 27N E of Bahamas to 70W', [22, -76, 27, -70]]
 ];
-async function offshoreSection(e, id) {
-  const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/ld+json' };
-  for (const loc of ['NT3', 'NT4', 'NT2', 'NT1', 'PZ5', 'PZ6']) {
-    let g = [];
-    try { g = ((await getJson(`https://api.weather.gov/products/types/OFF/locations/${loc}`, hdr, 0)) || {})['@graph'] || []; } catch (err) { continue; }
-    if (!g.length) continue;
-    const prod = await getJson(`https://api.weather.gov/products/${g[0].id}`, hdr, 0), txt = String(prod.productText || '');
-    const at = txt.indexOf('\n' + id); if (at < 0) continue;
-    const sec = txt.slice(at + 1, (txt.indexOf('$$', at) + 1 || txt.length + 1) - 1).split('\n');
-    const name = (sec[1] || '').trim(), body = sec.slice(2).join('\n');
-    // ".TODAY...NE winds 15 kt. Seas 6 ft." -> periods
-    const periods = [];
-    for (const m of body.split(/\n(?=\.)/)) {
-      const k = /^\.([^.]+)\.\.\.([\s\S]*)$/.exec(m.trim()); if (k) periods.push({ name: k[1].trim(), text: k[2].replace(/\s+/g, ' ').trim() });
-    }
-    if (periods.length) return { name: name.replace(/[-.\s]+$/, '') || id, periods, updated: prod.issuanceTime || '' };
+// Does a UGC line ("AMZ073-075-301000-", "AMZ070>075-...") name this zone?
+function ugcHas(line, id) {
+  const want = id.slice(0, 3), n = +id.slice(3); let pre = '';
+  for (const tok of line.trim().split('-')) {
+    const m = /^([A-Z]{2}[ZC])?(\d{3})(?:>(\d{3}))?$/.exec(tok); if (!m) continue;
+    if (m[1]) pre = m[1];
+    if (pre === want && n >= +m[2] && n <= +(m[3] || m[2])) return true;
   }
+  return false;
+}
+// The zone's part of a marine text product: its name and ".TODAY...text" periods.
+function parseZoneText(txt, id) {
+  const lines = String(txt || '').replace(/\r/g, '').split('\n');
+  const i = lines.findIndex(l => /^[A-Z]{2}[ZC]\d{3}[->]/.test(l.trim()) && ugcHas(l, id));
+  if (i < 0) return { periods: [] };
+  let j = i + 1; while (j < lines.length && /^[A-Z]{2}[ZC]?\d{3}[->]|^\d{3}[->]/.test(lines[j].trim())) j++;   // a UGC line can run on
+  const end = lines.findIndex((l, k) => k > i && l.trim() === '$$');
+  const sec = lines.slice(j, end < 0 ? lines.length : end);
+  const name = (sec.find(l => l.trim()) || '').trim().replace(/[-.\s]+$/, '');
+  const body = sec.join('\n'), periods = [];
+  for (const m of body.split(/\n(?=\.[A-Z])/)) {
+    const k = /^\.([^.\n][^\n]*?)\.\.\.([\s\S]*)$/.exec(m.trim()); if (k) periods.push({ name: k[1].trim(), text: k[2].replace(/\s+/g, ' ').trim() });
+  }
+  return { name, periods };
+}
+async function offshoreSection(e, id, notes) {
+  notes = notes || [];
+  // 1. the zone's own forecast file on NWS's text server
+  for (const kind of ['offshore', 'coastal']) {
+    try {
+      const r = await fetch(`https://tgftp.nws.noaa.gov/data/forecasts/marine/${kind}/${id.slice(0, 2).toLowerCase()}/${id.toLowerCase()}.txt`, { headers: { 'User-Agent': e.NWS_UA } });
+      if (!r.ok) { notes.push(`tgftp ${kind} ${r.status}`); continue; }
+      const t = await r.text(), o = parseZoneText(t, id);
+      if (o.periods.length) { const iss = /\n(\d{3,4} [AP]M [A-Z]{3,4} \w{3} \w{3} \d{1,2} \d{4})/.exec(t); return { ...o, updated: iss ? iss[1] : '' }; }
+      notes.push(`tgftp ${kind}: no periods`);
+    } catch (err) { notes.push(`tgftp ${kind}: ${String(err.message || err).slice(0, 50)}`); }
+  }
+  // 2. the latest offshore forecasts (OFF) from any office, for one that names the zone
+  const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/ld+json' };
+  try {
+    const g = ((await getJson('https://api.weather.gov/products/types/OFF', hdr, 0)) || {})['@graph'] || [];
+    const seen = new Set();
+    for (const it of g) {
+      const key = (it.issuingOffice || '') + (it.productCode || '') + (it.wmoCollectiveId || it.id);
+      if (seen.has(key) || seen.size >= 14) continue; seen.add(key);
+      const prod = await getJson(`https://api.weather.gov/products/${it.id}`, hdr, 0), o = parseZoneText(prod.productText, id);
+      if (o.periods.length) return { ...o, updated: prod.issuanceTime || '' };
+    }
+    notes.push(`OFF: ${id} not in the latest ${seen.size}`);
+  } catch (err) { notes.push(`OFF list: ${String(err.message || err).slice(0, 50)}`); }
   return { periods: [] };
 }
 

@@ -2825,7 +2825,7 @@ function paintMarine() {
   if (!BR.atM) { el.innerHTML = '<p class="note" style="padding:16px 4px">Loading…</p>'; return; }
   if (!M || !M.zones || !M.zones.length) { el.innerHTML = '<div class="card pad"><p class="note">No marine forecast yet. The weather worker fetches the NWS forecast for the boat\'s marine zone every 3 hours.</p></div>'; return; }
   el.innerHTML = M.zones.map(z => `<div class="section-title">${z.type === 'offshore' ? 'Offshore waters' : 'Coastal waters'} · ${esc(z.id)}</div>`
-    + `<div class="card pad mf-zone"><b>${esc(z.name)}</b><span class="note">${z.updated ? 'Issued ' + esc(new Date(z.updated).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + ' · ' : ''}NOAA / National Weather Service</span>`
+    + `<div class="card pad mf-zone"><b>${esc(z.name)}</b><span class="note">${z.updated ? 'Issued ' + esc(isNaN(Date.parse(z.updated)) ? z.updated : new Date(z.updated).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + ' · ' : ''}NOAA / National Weather Service</span>`
     + z.periods.map(x => `<div class="mf-p"><h4>${esc(x.name)}</h4><p>${esc(x.text)}</p></div>`).join('') + '</div>').join('')
     + `<p class="note" style="margin:10px 4px 0">The official forecast for the marine zone the boat is in, checked every 3 hours (fetched ${ago(M.at)}). It is what NOAA broadcasts on VHF and NAVTEX.</p>`;
 }
