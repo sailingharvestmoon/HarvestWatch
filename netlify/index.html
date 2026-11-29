@@ -254,6 +254,11 @@ input[type=range]::-moz-range-thumb { width:28px; height:28px; border-radius:50%
 .pol-top small { color:var(--muted); font-size:12px; flex:none; width:44px; line-height:1.2; }
 .pol-seg { flex:1; padding:2px; gap:2px; }
 .pol-seg button { padding:7px 0; font-size:12.5px; }
+.pd-row .txt { cursor:pointer; }
+.pd-row.sel { background:color-mix(in srgb, var(--amber) 10%, var(--surface)); }
+.pd-row small { white-space:normal; }
+.pd-row small.pd-warn { color:var(--warn); margin-top:3px; }
+.pd-flag { color:var(--warn); font-size:13px; }
 
 /* ═══ INSTRUMENTS ══════════════════════════════════════════════ */
 .rose-wrap { display:flex; flex-direction:column; align-items:center; padding:10px 0 4px; }
@@ -1139,6 +1144,16 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
   </div>
   <div class="page-body" id="tpBody"></div>
   <div class="page-foot"><button class="btn primary block" onclick="tripGpx()">Export GPX</button></div>
+</div>
+
+<!-- polar data page -->
+<div class="page" id="polPage">
+  <div class="page-head">
+    <button class="back" onclick="closePolData()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>Boat</button>
+    <b>Polar data</b>
+  </div>
+  <div class="page-body" id="pdBody"></div>
+  <div class="page-foot"><button class="btn primary block" id="pdSave" onclick="savePolData()">Rebuild now</button></div>
 </div>
 
 <!-- forecast location sheet -->
@@ -5310,7 +5325,76 @@ function paintPolar() {
   el.innerHTML = `<div class="pol-top"><small>True wind, kn</small><div class="seg pol-seg">${T.map(w => `<button class="${w === T[i] ? 'on' : ''}" onclick="POLV.tws=${w};paintPolar()">${w}</button>`).join('')}</div></div>`
     + `<svg class="lb-graph" viewBox="0 0 190 300" style="display:block;margin:6px auto 0;max-width:230px;width:60%">${g}</svg>`
     + `<div class="lb-key" style="justify-content:center"><span><i style="background:var(--accent)"></i>Hers</span><span><i style="background:var(--faint)"></i>Design</span></div>`
-    + `<p class="note" style="margin:8px 0 0">${cap}</p>`;
+    + `<p class="note" style="margin:8px 0 0">${cap}</p>`
+    + (D && D.days && D.days.length ? `<button class="btn block" style="margin-top:10px" onclick="openPolData()">Check the data (${D.days.length} day${D.days.length === 1 ? '' : 's'}${D.days.some(d => d.flags && d.flags.length) ? ', some with warnings' : ''}) ›</button>` : '');
+}
+// ─── check the polar data: every steady minute the Pi used, day by day ───
+// The days list comes with the Pi's own checks (paddlewheel, water vs GPS
+// speed, wind readings). Days switched off are written to polars/<vessel>-cfg;
+// the Pi reads that every 5 minutes and rebuilds without them.
+const PD = { ex: null, sel: -1, at: 0 };
+async function openPolData() {
+  $('polPage').classList.add('open');
+  PD.ex = null; PD.sel = -1; paintPolData();
+  await lpolLoad(true); paintPolData();
+}
+function closePolData() { $('polPage').classList.remove('open'); paintPolar(); }
+const pdDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+function paintPolData() {
+  const el = $('pdBody'), D = LPOL.d;
+  if (!D) { el.innerHTML = '<p class="note">Loading…</p>'; return; }
+  const days = D.days || [];
+  if (!PD.ex) PD.ex = new Set(days.filter(d => d.excluded).map(d => d.day));
+  const T = PX_POLAR.tws, A = PX_POLAR.twa, i = Math.max(0, T.indexOf(POLV.tws)), tw = T[i];
+  const near = v => T.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, T[0]);
+  const P = (D.pts || []).filter(p => near(p[0]) === tw && Math.abs(p[0] - tw) <= 1.5);
+  const lrn = lpolOk() ? D.v[i] : null, des = PX_POLAR.v[i];
+  const vmax = Math.ceil(Math.max(4, ...des, ...(lrn || []), ...P.map(p => p[2])) + .5);
+  const W = 340, H = 200, l = 28, r = 14, top = 8, bot = 22, x = a => l + (a - 40) / 140 * (W - l - r), y = v => top + (1 - v / vmax) * (H - top - bot);
+  let g = '';
+  for (let v = 0; v <= vmax; v += vmax > 8 ? 2 : 1) g += `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${l - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`;
+  for (let a = 45; a <= 180; a += 15) g += `<line x1="${x(a)}" x2="${x(a)}" y1="${top}" y2="${H - bot}" stroke="var(--line)" stroke-opacity=".6"/><text x="${x(a)}" y="${H - 6}" text-anchor="middle">${a}°</text>`;
+  const dots = P.map(p => {
+    const day = days[p[3]] || {}, off = PD.ex.has(day.day), hi = PD.sel >= 0 && p[3] === PD.sel;
+    return `<circle cx="${x(p[1]).toFixed(1)}" cy="${y(p[2]).toFixed(1)}" r="${hi ? 3.6 : 2.6}" fill="${off ? 'none' : hi ? 'var(--amber)' : 'var(--accent)'}" fill-opacity="${hi ? 1 : .45}" stroke="${off ? 'var(--faint)' : 'none'}"/>`;
+  });
+  const line = (v, at) => `<path d="${A.map((a, j) => (j ? 'L' : 'M') + x(a).toFixed(1) + ' ' + y(v[j]).toFixed(1)).join('')}" fill="none" ${at}/>`;
+  const sel = PD.sel >= 0 ? dots.filter((_, k) => P[k][3] === PD.sel) : [];
+  const chart = `<svg class="lb-graph" viewBox="0 0 ${W} ${H}" width="100%">${g}${dots.filter((_, k) => P[k][3] !== PD.sel).join('')}`
+    + line(des, 'stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"') + (lrn ? line(lrn, 'stroke="var(--ink)" stroke-width="2"') : '') + sel.join('') + '</svg>';
+  const off = D.offset;
+  const mast = off == null ? 'Not enough tacks in the same conditions yet to check the wind instrument’s alignment (it compares port with starboard).'
+    : Math.abs(off) < 1 ? 'Port and starboard agree, so the wind instrument looks lined up.'
+    : `Port and starboard don’t match: the wind instrument seems to read ${Math.abs(off).toFixed(1)}° off. Setting AWA_OFFSET_DEG = ${off > 0 ? '+' : ''}${off.toFixed(2)} in polar_logger.py would correct it.`;
+  const changed = days.some(d => !!d.excluded !== PD.ex.has(d.day));
+  el.innerHTML = `<div class="card pad"><b>${D.status === 'ok' ? `${D.hours} h of sailing, ${D.segments} steady minutes used` : esc(D.status || '')}</b>`
+    + `<p class="note" style="margin:6px 0 0">From ${days.length} day${days.length === 1 ? '' : 's'} of logs${PD.ex.size ? `, ${PD.ex.size} left out` : ''}. Built ${ago(D.at)}. ${esc(mast)}</p></div>`
+    + `<div class="section-title">Steady minutes at ${tw} kn true wind</div><div class="card pad">`
+    + `<div class="seg pol-seg" style="margin-bottom:8px">${T.map(w => `<button class="${w === tw ? 'on' : ''}" onclick="POLV.tws=${w};paintPolData()">${w}</button>`).join('')}</div>`
+    + (P.length ? chart : '<p class="note" style="padding:20px 0;text-align:center">No steady sailing logged near this wind speed yet.</p>')
+    + `<div class="lb-key"><span><i style="background:var(--accent);opacity:.6;height:6px;width:6px;border-radius:3px"></i>One steady minute</span><span><i style="background:var(--ink)"></i>Her polar</span><span><i style="background:var(--faint)"></i>Design</span>${PD.sel >= 0 ? '<span><i style="background:var(--amber);height:6px;width:6px;border-radius:3px"></i>Selected day</span>' : ''}</div>`
+    + `<p class="note" style="margin:8px 0 0">Boat speed through the water against true wind angle. Her polar sits at the 70th percentile of the dots in each cell; dots far below the rest are worth a look (fouled log, sails not set, wind sensor). Tap a day below to pick out its dots.</p></div>`
+    + `<div class="section-title">Days</div><div class="list">`
+    + (days.length ? [...days].map((d, k) => [d, k]).reverse().map(([d, k]) => {
+        const use = !PD.ex.has(d.day);
+        return `<div class="row pd-row${PD.sel === k ? ' sel' : ''}"><div class="txt" onclick="PD.sel=PD.sel===${k}?-1:${k};paintPolData()"><b>${pdDay(d.day)}${d.flags.length ? ' <span class="pd-flag">⚠</span>' : ''}</b>`
+          + `<small>${d.sail_h} h sailing · ${d.segs || 0} steady min${d.motor_h ? ` · ${d.motor_h} h motoring` : ''}${d.ratio ? ` · water/GPS ${Math.round(d.ratio * 100)}%` : ''}${d.tws_top ? ` · wind to ${Math.round(d.tws_top)} kn` : ''}</small>`
+          + d.flags.map(f => `<small class="pd-warn">${esc(f)}</small>`).join('') + '</div>'
+          + `<label class="switch"><input type="checkbox" ${use ? 'checked' : ''} onchange="pdUse('${d.day}', this.checked)"><span></span></label></div>`;
+      }).join('') : '<div class="row"><div class="txt"><small>No days logged yet.</small></div></div>')
+    + '</div><p class="note" style="margin:8px 4px 0">Switch a day off to leave it out of her polar. Days of motoring or at anchor are already left out. Water/GPS compares speed through the water with speed over the ground: far from 100% all day suggests the log needs calibrating.</p>';
+  $('pdSave').textContent = changed ? 'Save and rebuild' : 'Rebuild now';
+}
+function pdUse(day, on) { if (on) PD.ex.delete(day); else PD.ex.add(day); paintPolData(); }
+async function savePolData() {
+  const ok = await fsSend(`${FSB}/polars/${VESSEL}-cfg`, { exclude: fS([...PD.ex].sort().join(',')), rebuildAt: fI(Date.now()) });
+  if (!ok) { toast('Not saved: this phone needs to sign in (Boat tab).'); return; }
+  toast('Saved. The Pi rebuilds within about 5 minutes.', 3500);
+  const was = LPOL.d && LPOL.d.at; let n = 0;
+  clearInterval(PD.t); PD.t = setInterval(async () => {
+    await lpolLoad(true);
+    if ((LPOL.d && LPOL.d.at !== was) || ++n > 15) { clearInterval(PD.t); PD.ex = null; if ($('polPage').classList.contains('open')) paintPolData(); paintPolar(); }
+  }, 60000);
 }
 function boatHem(h) { boatVarHem = h; document.querySelectorAll('#bsHem button').forEach(b => b.classList.toggle('on', b.dataset.h === h)); }
 function paintBoat() {

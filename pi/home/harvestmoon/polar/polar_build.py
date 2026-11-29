@@ -364,6 +364,68 @@ def best_vmg(table):
             tws, up[0], up[1], dn[0], dn[1]))
 
 
+def fnum(v):
+    try:
+        return float(v) if v not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def day_stats(log_dir, since=None, until=None):
+    """Per-day figures and plain-language warnings, for checking the data in
+    the app: is the paddlewheel turning, does water speed agree with GPS
+    speed, are the wind readings believable. Every logged day, excluded or not."""
+    days = {}
+    for path in sorted(glob.glob(os.path.join(os.path.expanduser(log_dir), "polar_*.csv"))):
+        day = os.path.basename(path)[6:16]
+        if (since and day < since) or (until and day > until):
+            continue
+        d = days.setdefault(day, {"rows": 0, "sail": 0, "motor": 0, "moving": 0, "stw0": 0,
+                                  "ratio": [], "tws": [], "awsbad": 0, "aws": 0})
+        with open(path, newline="") as fh:
+            for k, r in enumerate(csv.DictReader(fh)):
+                st = r.get("state") or "sailing"
+                if st == "anchored":
+                    continue
+                mot = st == "motoring" or (r.get("motoring") or "0") not in ("0", "")
+                d["rows"] += 1
+                d["motor" if mot else "sail"] += 1
+                sog, stw, tws, aws = fnum(r.get("sog")), fnum(r.get("stw")), fnum(r.get("tws")), fnum(r.get("aws"))
+                if sog is not None and sog > 2:
+                    d["moving"] += 1
+                    if stw is not None and stw < 0.3:
+                        d["stw0"] += 1
+                    if sog > 3 and stw is not None and stw > 0.5 and k % 5 == 0:
+                        d["ratio"].append(stw / sog)
+                if aws is not None:
+                    d["aws"] += 1
+                    if aws > 60:
+                        d["awsbad"] += 1
+                if tws is not None and not mot and k % 5 == 0:
+                    d["tws"].append(tws)
+    out = []
+    for day in sorted(days):
+        d = days[day]
+        flags = []
+        if d["moving"] >= 300 and d["stw0"] > 0.1 * d["moving"]:
+            flags.append("Water speed read zero for {:.0f}% of the time she was moving: paddlewheel fouled or not turning.".format(100.0 * d["stw0"] / d["moving"]))
+        ratio = statistics.median(d["ratio"]) if len(d["ratio"]) >= 60 else None
+        if ratio and (ratio < 0.85 or ratio > 1.15):
+            flags.append("Water speed averaged {:.0f}% {} GPS speed: check the log's calibration (or it was a day of strong current).".format(
+                abs(ratio - 1) * 100, "below" if ratio < 1 else "above"))
+        tws = sorted(d["tws"])
+        top = tws[int(len(tws) * 0.99)] if len(tws) >= 50 else (tws[-1] if tws else None)
+        if top and top > 45:
+            flags.append("True wind up to {:.0f} kn: check the wind sensor (or there was a squall).".format(top))
+        if d["aws"] >= 300 and d["awsbad"] > 0.01 * d["aws"]:
+            flags.append("Apparent wind over 60 kn in {:.1f}% of readings: sensor glitches.".format(100.0 * d["awsbad"] / d["aws"]))
+        out.append({"day": day, "sail_h": round(d["sail"] / 3600.0, 1), "motor_h": round(d["motor"] / 3600.0, 1),
+                    "ratio": round(ratio, 3) if ratio else None,
+                    "tws_med": round(statistics.median(tws), 1) if tws else None, "tws_top": round(top, 1) if top else None,
+                    "flags": flags})
+    return out
+
+
 def write_json(path, obj):
     """Atomic JSON write (the logger may be uploading the last copy)."""
     obj = dict(obj, at=int(time.time() * 1000))
@@ -393,9 +455,19 @@ def main():
     p.add_argument("--apply-offset", action="store_true",
                    help="rebuild using the solved offset instead of just reporting it")
     p.add_argument("--json", help="also write the table as JSON here (for the app)")
+    p.add_argument("--exclude", default="", help="days to leave out, YYYY-MM-DD,YYYY-MM-DD (picked in the app)")
     args = p.parse_args()
+    exclude = set(d.strip() for d in args.exclude.split(",") if d.strip())
 
     paths, rows = load(args.log_dir, args.since, args.until)
+    days = []
+    if args.json and paths:
+        days = day_stats(args.log_dir, args.since, args.until)
+        for d in days:
+            d["excluded"] = d["day"] in exclude
+    if exclude:
+        print("Leaving out {}.".format(", ".join(sorted(exclude))))
+    all_rows, rows = rows, [r for r in rows if r["utc"][:10] not in exclude]
     if not paths:
         print("No logs in {}. Nothing to build.".format(args.log_dir))
         if args.json:
@@ -406,19 +478,20 @@ def main():
     if len(rows) < args.window * 2:
         print("Too little data to analyse yet.")
         if args.json:
-            write_json(args.json, {"hours": round(len(rows) / 3600.0, 1), "status": "Too little sailing logged yet."})
+            write_json(args.json, {"hours": round(len(rows) / 3600.0, 1), "status": "Too little sailing logged yet.", "days": days})
         return 1
 
     gates = {"twa": args.gate_twa, "tws": args.gate_tws,
              "stw": args.gate_stw, "hdg": args.gate_hdg}
-    segs = segments(rows, args.window, gates)
+    segs_all = segments(all_rows, args.window, gates)        # every day, for the app's scatter
+    segs = [s_ for s_ in segs_all if s_["utc"][:10] not in exclude]
     print("{} steady-state segments of {}s ({:.0f}% of logged time).".format(
         len(segs), args.window, 100.0 * len(segs) * args.window / max(len(rows), 1)))
     if not segs:
         print("Nothing steady. Loosen with --window 40, or check the data.")
         if args.json:
             write_json(args.json, {"hours": round(len(rows) / 3600.0, 1), "segments": 0,
-                                   "status": "No steady sailing found yet."})
+                                   "status": "No steady sailing found yet.", "days": days})
         return 1
 
     solved = tack_check(segs, args.offset_search)
@@ -454,7 +527,17 @@ def main():
                "v": [[round(table[w][a][0], 2) for a in TWA_BINS] for w in TWS_BINS],
                "src": [[table[w][a][1] for a in TWA_BINS] for w in TWS_BINS],
                "n": [[len(cells.get((w, a), [])) for a in TWA_BINS] for w in TWS_BINS],
-               "first": os.path.basename(paths[0])[6:16], "last": os.path.basename(paths[-1])[6:16]}
+               "first": os.path.basename(paths[0])[6:16], "last": os.path.basename(paths[-1])[6:16],
+               "days": days, "excluded": sorted(exclude)}
+        # every steady minute, for the scatter: [tws, twa, stw, day index, tack]
+        di = {d["day"]: i for i, d in enumerate(days)}
+        for d in days:
+            d["segs"] = 0
+        for s_ in segs_all:
+            if s_["utc"][:10] in di:
+                days[di[s_["utc"][:10]]]["segs"] += 1
+        pts = segs_all if len(segs_all) <= 5000 else [segs_all[int(i * len(segs_all) / 5000.0)] for i in range(5000)]
+        out["pts"] = [[round(s_["tws"], 1), round(s_["twa"]), round(s_["stw"], 2), di.get(s_["utc"][:10], -1), s_["tack"]] for s_ in pts]
         write_json(args.json, out)
     print("\nWrote {} ({}/{} cells measured, {:.0f}th percentile).".format(
         args.out, measured, len(TWS_BINS) * len(TWA_BINS),

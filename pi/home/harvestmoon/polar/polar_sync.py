@@ -22,6 +22,10 @@ Files (next to this one):
   polar_sync.json    when it last built and uploaded
 
 Firestore: polars/<vessel>  {data: polar.json as text, at}
+           polars/<vessel>-cfg  (written by the app's "Check the data" page)
+             exclude    days to leave out, "YYYY-MM-DD,YYYY-MM-DD"
+             rebuildAt  a rebuild asked for at this time (ms)
+           read every 5 minutes; the last copy is kept for when there's no internet.
 """
 
 import json
@@ -43,6 +47,7 @@ except Exception:
     def fs_auth():
         return {}
 
+import urllib.error
 import urllib.request
 
 PROJECT_ID = os.environ.get("PROJECT_ID", "harvest-moon-watch").strip()
@@ -99,12 +104,35 @@ class PolarSync:
 
     def _loop(self):
         time.sleep(120)                       # let the logger settle after a start
+        n = 0
         while True:
             self.want.wait(60)
             try:
+                if n % 5 == 0:
+                    self._cfg()
+                n += 1
                 self._once()
             except Exception as exc:
                 log("error: {!r}".format(exc))
+
+    def _cfg(self):
+        """The app's choices: days to leave out, and "rebuild now"."""
+        try:
+            req = urllib.request.Request("{}/polars/{}-cfg".format(FS, VESSEL_ID))
+            with urllib.request.urlopen(req, timeout=20) as r:
+                f = json.load(r).get("fields", {})
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return                        # nothing chosen yet
+            return
+        except Exception:
+            return                            # offline: keep the last copy
+        ex = ",".join(sorted(d for d in (f.get("exclude", {}).get("stringValue") or "").split(",") if d.strip()))
+        ask = int(f.get("rebuildAt", {}).get("integerValue") or 0)
+        if ex != self.st.get("exclude", "") or ask > self.st.get("asked", 0):
+            self.st["exclude"], self.st["asked"] = ex, ask
+            self._save()
+            self.request("asked from the app" + (" (leaving out {})".format(ex) if ex else ""))
 
     def _once(self):
         now = time.time()
@@ -132,6 +160,8 @@ class PolarSync:
         log("rebuilding ({})".format(why))
         cmd = [sys.executable, os.path.join(HERE, "polar_build.py"), "--log-dir", self.log_dir,
                "--out", self.pol, "--json", self.json, "--percentile", str(PERCENTILE)]
+        if self.st.get("exclude"):
+            cmd += ["--exclude", self.st["exclude"]]
         try:
             with open(self.out, "w") as fh:
                 r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=1800,
