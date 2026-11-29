@@ -648,7 +648,7 @@ async function forecastWarnings(e, st, data) {
     const same = o && Math.abs(o.start - f.start) <= 12 * HOUR;
     const worse = same && f.peak >= (o.peak || 0) + (kind === 'press' ? 3 : 5);
     next[kind] = { start: f.start, peak: same ? Math.max(f.peak, o.peak || 0) : f.peak, seen: now, sentAt: same ? o.sentAt : 0 };
-    if (same && !worse) continue;
+    if (same && !worse && o.sentAt) continue;            // told already (a send that failed is tried again next hour)
     const who = Object.entries(f.per).sort((a, b) => b[1] - a[1]).map(([id, v]) => `${MODEL_NAMES[id] || id} ${Math.round(v)}`).join(', ');
     const msg = {
       wind: [`Wind ${W}+ kn forecast`, `Wind to ${f.peak} kn from ${when(f.start)} at ${place} (${who}; ${f.n} of ${ok.length} models).`],
