@@ -24,6 +24,15 @@ REGION = (5.0, -100.0, 52.0, -40.0)          # south, west, north, east (as buil
 ZOOMS = range(3, 13)                          # the Maps view's zoom range
 EXTRA = [                                     # small settlements GeoNames' 1000+ list leaves out
     # (name, lat, lon) - add cruising-ground places here as needed
+    # Abaco
+    ("Hope Town", 26.538, -76.961), ("Man-O-War Cay", 26.588, -77.008), ("Great Guana Cay", 26.663, -77.119),
+    ("Treasure Cay", 26.667, -77.283), ("New Plymouth", 26.759, -77.329), ("Little Harbour", 26.327, -76.996),
+    ("Cherokee Sound", 26.270, -77.050), ("Sandy Point", 26.018, -77.400), ("Fox Town", 26.920, -77.800),
+    ("Lynyard Cay", 26.360, -76.990),
+    # Eleuthera, Berry Islands, Exumas
+    ("Hatchet Bay", 25.350, -76.500), ("Rock Sound", 24.870, -76.160), ("Royal Island", 25.515, -76.840),
+    ("Bullocks Harbour", 25.740, -77.860), ("Chub Cay", 25.410, -77.900), ("Highbourne Cay", 24.709, -76.822),
+    ("Warderick Wells", 24.393, -76.630), ("Staniel Cay", 24.172, -76.440), ("Little Farmer's Cay", 23.960, -76.320),
 ]
 
 def read_pbf(path):
@@ -65,11 +74,17 @@ def label_box(x, y, name, big):
     w = len(name) * fs * 0.6 + 8
     return (x - w / 2, y - fs - 8, x + w / 2, y + 4)
 
+def min_zoom(c):
+    """Small places wait for a closer zoom even where there's room for them."""
+    if c.get("fc") == "PPLC": return 3
+    p = c["pop"]
+    return 3 if p >= 1000000 else 4 if p >= 250000 else 5 if p >= 50000 else 6 if p >= 10000 else 7 if p >= 2000 else 8
+
 def main():
     src, dst = sys.argv[1], sys.argv[2]
     s, w, n, e = REGION
     P = [c for c in read_pbf(src) if s <= c["lat"] <= n and w <= c["lon"] <= e and c.get("name")]
-    P += [{"name": nm, "lat": la, "lon": lo, "pop": 1000, "fc": "PPL"} for nm, la, lo in EXTRA]
+    P += [{"name": nm, "lat": la, "lon": lo, "pop": 900, "fc": "PPL"} for nm, la, lo in EXTRA]
     for c in P:
         cap = c.get("fc") == "PPLC"
         c["big"] = 1 if cap or c["pop"] >= 250000 else 0
@@ -91,7 +106,7 @@ def main():
         for k, c in enumerate(P):                  # already showing from a lower zoom: keep their room
             if k in minz: put(label_box(*world_px(c["lat"], c["lon"], z), c["name"], c["big"]))
         for k, c in enumerate(P):
-            if k in minz: continue
+            if k in minz or z < min_zoom(c): continue
             bx = label_box(*world_px(c["lat"], c["lon"], z), c["name"], c["big"])
             if not hits(bx): put(bx); minz[k] = z
     out = sorted(((minz[k], k) for k in minz))

@@ -12,8 +12,14 @@
 //                 + what each model said for this hour and a day ahead ->
 //                   weather/<vessel>-fchist (for Validation in the app)
 //                 + forecast warnings pushed to ntfy (see FORECAST WARNINGS)
+//                 + the Daily Briefing, written from the forecast ->
+//                   weather/<vessel>-briefing (pushed once a day if asked)
 //   every 5 min   the boat's measured true wind, averaged by the hour ->
 //                 weather/<vessel>-obs (Validation)
+//   every 20 min  NOAA buoys and airport weather (METARs) near the boat ->
+//                 weather/<vessel>-stations (Observations on the map)
+//   every 3 h     the NWS marine forecast for the boat's zone ->
+//                 weather/<vessel>-marine (Marine forecast)
 //   on request    the forecast, within a minute of the app's Refresh button
 //   by hand only  ?run=fronts (coded fronts -> weather/<vessel>-fronts) and
 //                 ?run=wx (rain areas -> weather/<vessel>-fronts-wx). The app's
@@ -85,6 +91,9 @@ export default {
       if (u.searchParams.get('run') === 'now') return json(await jobNow(e, await getState(e)));
       if (u.searchParams.get('run') === 'forecast') return json(await jobForecast(e, await getState(e)));
       if (u.searchParams.get('run') === 'obs') return json(await jobObs(e, await getState(e)));
+      if (u.searchParams.get('run') === 'stations') return json(await jobStations(e, await getState(e)));
+      if (u.searchParams.get('run') === 'marine') return json(await jobMarine(e, await getState(e)));
+      if (u.searchParams.get('run') === 'briefing') return json(await briefPush(e, await getState(e), true));
       if (u.searchParams.get('run') === 'fronts') return json(await jobFronts(e, await getState(e)));
       if (u.searchParams.get('run') === 'wx') return json(await jobWx(e, await getState(e)));
       const st = await getState(e);
@@ -239,7 +248,8 @@ async function getState(e) {
   return { lastNow: num(f.lastNow) || 0, lastFc: num(f.lastFc) || 0, lastFronts: num(f.lastFronts) || 0, lastWx: num(f.lastWx) || 0,
            station: parse(str(f.station), null), pressLog: parse(str(f.pressLog), []),
            place: parse(str(f.place), null), pressSrc: str(f.pressSrc),
-           lastObs: num(f.lastObs) || 0, fcAlert: parse(str(f.fcAlert), {}) };
+           lastObs: num(f.lastObs) || 0, fcAlert: parse(str(f.fcAlert), {}),
+           lastStations: num(f.lastStations) || 0, lastMarine: num(f.lastMarine) || 0, briefDay: str(f.briefDay) };
 }
 async function boatPosition(e) {
   try {
@@ -267,6 +277,9 @@ async function tick(e) {
   if (fcDue) return jobForecast(e, st);
   if (now - st.lastNow > NOW_EVERY_MIN * 60000) return jobNow(e, st);
   if (now - st.lastObs > OBS_EVERY_MIN * 60000) return jobObs(e, st);
+  if (now - st.lastStations > STATIONS_EVERY_MIN * 60000) return jobStations(e, st);
+  if (now - st.lastMarine > MARINE_EVERY_MIN * 60000) return jobMarine(e, st);
+  if (new Date(now).getUTCMinutes() % 5 === 0) return briefPush(e, st);
   return { idle: true };
 }
 
@@ -539,7 +552,9 @@ async function jobForecast(e, st) {
   let hist = null, warn = null;
   try { hist = await recordForecast(e, data); } catch (err) { hist = 'failed: ' + String(err.message || err).slice(0, 120); }
   try { warn = await forecastWarnings(e, st, data); } catch (err) { warn = 'failed: ' + String(err.message || err).slice(0, 120); }
-  return { ok: true, models: Object.fromEntries(Object.entries(models).map(([k, v]) => [k, v.ok ? v.api : v.err])), history: hist, warnings: warn };
+  let brief = null;
+  try { brief = await writeBriefing(e, data); } catch (err) { brief = 'failed: ' + String(err.message || err).slice(0, 120); }
+  return { ok: true, models: Object.fromEntries(Object.entries(models).map(([k, v]) => [k, v.ok ? v.api : v.err])), history: hist, warnings: warn, briefing: brief };
 }
 
 // ═══ VALIDATION: what each model said vs what the boat measured ═══
@@ -1093,4 +1108,245 @@ async function dataFeed(e, u) {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
     'cache-control': 'public, max-age=30' } });
+}
+
+// ═══ OBSERVATIONS: buoys and airports near the boat ═══════════════
+// NOAA NDBC's latest report from every buoy and C-MAN station (one text
+// file) and aviationweather.gov's METARs, within a box around the boat.
+// Compact rows for the Maps view:
+//   [kind 'b'|'m', id, lat, lon, time ms, wind from deg, wind kn, gust kn,
+//    wave ft, wave period s, pressure hPa, air °F, water °F, name]
+const STATIONS_EVERY_MIN = 20, MARINE_EVERY_MIN = 180, MS_TO_KN = 1.943844;
+async function jobStations(e, st) {
+  const now = Date.now();
+  await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastStations: now }, true);
+  const { lat, lon } = await boatPosition(e);
+  const rows = [], notes = [];
+  const r1 = x => x === null || x === undefined || Number.isNaN(x) ? null : Math.round(x * 10) / 10;
+  try {
+    const r = await fetch('https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt', { headers: { 'User-Agent': e.NWS_UA } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const lines = (await r.text()).split('\n'), head = lines[0].replace(/^#/, '').trim().split(/\s+/), ix = n => head.indexOf(n);
+    let n = 0;
+    for (const ln of lines) {
+      if (!ln.trim() || ln.startsWith('#')) continue;
+      const c = ln.trim().split(/\s+/), v = k => { const x = c[ix(k)]; return x === undefined || x === 'MM' ? null : +x; };
+      const la = v('LAT'), lo = v('LON'); if (la === null || lo === null || Math.abs(la - lat) > 9 || Math.abs(lo - lon) > 11) continue;
+      const t = Date.UTC(v('YYYY'), v('MM') - 1, v('DD'), v('hh'), v('mm'));
+      if (!(now - t < 3 * HOUR)) continue;
+      const cf = x => x === null ? null : Math.round(x * 9 / 5 + 32);
+      rows.push(['b', c[ix('STN')], la, lo, t, v('WDIR'), r1(v('WSPD') === null ? null : v('WSPD') * MS_TO_KN), r1(v('GST') === null ? null : v('GST') * MS_TO_KN),
+                 r1(v('WVHT') === null ? null : v('WVHT') * 3.28084), v('DPD'), v('PRES'), cf(v('ATMP')), cf(v('WTMP')), '']);
+      n++;
+    }
+    notes.push(`${n} buoys`);
+  } catch (err) { notes.push('buoys failed: ' + String(err.message || err).slice(0, 80)); }
+  try {
+    const bb = [lat - 6, lon - 7, lat + 6, lon + 7].map(x => x.toFixed(1)).join(',');
+    const j = await getJson(`https://aviationweather.gov/api/data/metar?bbox=${bb}&format=json&hours=2`, { 'User-Agent': e.NWS_UA }, 1);
+    const seen = new Set(); let n = 0;
+    for (const m of (Array.isArray(j) ? j : []).sort((a, b) => (b.obsTime || 0) - (a.obsTime || 0))) {
+      if (!m.icaoId || seen.has(m.icaoId) || m.lat === undefined) continue;
+      seen.add(m.icaoId);
+      const t = (m.obsTime || 0) * 1000; if (!(now - t < 3 * HOUR)) continue;
+      rows.push(['m', m.icaoId, m.lat, m.lon, t, typeof m.wdir === 'number' ? m.wdir : null, typeof m.wspd === 'number' ? m.wspd : null,
+                 typeof m.wgst === 'number' ? m.wgst : null, null, null, typeof m.altim === 'number' ? Math.round(m.altim) : null,
+                 typeof m.temp === 'number' ? Math.round(m.temp * 9 / 5 + 32) : null, null, String(m.name || '').replace(/\s*,\s*[A-Z]{2}$/, '')]);
+      n++;
+    }
+    notes.push(`${n} airports`);
+  } catch (err) { notes.push('airports failed: ' + String(err.message || err).slice(0, 80)); }
+  if (rows.length) await fsWrite(e, `weather/${e.VESSEL_ID}-stations`, { data: JSON.stringify({ at: now, lat, lon, s: rows }), updatedAt: now, notes: notes.join(' · ') }, false);
+  return { ok: rows.length > 0, notes };
+}
+
+// ═══ MARINE FORECAST (NWS) ═════════════════════════════════════════
+// The official text forecast for the marine zone the boat is in: a coastal
+// zone in US waters, an offshore zone further out (NHC's cover the Bahamas
+// and the SW North Atlantic). From the NWS API's zone forecast; if that has
+// nothing, from the zone's section of the latest offshore forecast (OFF).
+async function jobMarine(e, st) {
+  const now = Date.now();
+  await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastMarine: now }, true);
+  const { lat, lon } = await boatPosition(e);
+  const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/geo+json' };
+  const zones = [], notes = [];
+  for (const type of ['coastal', 'offshore']) {
+    let feats = [];
+    try { feats = (await getJson(`https://api.weather.gov/zones?type=${type}&point=${lat.toFixed(4)},${lon.toFixed(4)}`, hdr, 1)).features || []; }
+    catch (err) { notes.push(`${type} zone lookup failed: ${String(err.message || err).slice(0, 60)}`); continue; }
+    for (const f of feats.slice(0, 1)) {
+      const p = f.properties || {}, id = p.id; if (!id) continue;
+      const z = { id, name: p.name || id, type, periods: [], updated: '' };
+      try {
+        const fc = (await getJson(`https://api.weather.gov/zones/${type}/${id}/forecast`, hdr, 1)).properties || {};
+        z.updated = fc.updated || '';
+        z.periods = (fc.periods || []).map(x => ({ name: x.name, text: x.detailedForecast })).filter(x => x.text);
+      } catch (err) { notes.push(`${id} forecast: ${String(err.message || err).slice(0, 60)}`); }
+      if (!z.periods.length && type === 'offshore') {
+        try { const o = await offshoreSection(e, id); z.periods = o.periods; z.updated = o.updated || ''; if (!p.name && o.name) z.name = o.name; } catch (err) { notes.push(`${id} OFF text: ${String(err.message || err).slice(0, 60)}`); }
+      }
+      if (z.periods.length) zones.push(z);
+    }
+  }
+  if (zones.length) await fsWrite(e, `weather/${e.VESSEL_ID}-marine`, { data: JSON.stringify({ at: now, lat, lon, zones }), updatedAt: now }, false);
+  return { ok: zones.length > 0, zones: zones.map(z => `${z.id} ${z.name} (${z.periods.length} periods)`), notes };
+}
+async function offshoreSection(e, id) {
+  const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/ld+json' };
+  for (const loc of ['NT3', 'NT4', 'NT2', 'NT1', 'PZ5', 'PZ6']) {
+    let g = [];
+    try { g = ((await getJson(`https://api.weather.gov/products/types/OFF/locations/${loc}`, hdr, 0)) || {})['@graph'] || []; } catch (err) { continue; }
+    if (!g.length) continue;
+    const prod = await getJson(`https://api.weather.gov/products/${g[0].id}`, hdr, 0), txt = String(prod.productText || '');
+    const at = txt.indexOf('\n' + id); if (at < 0) continue;
+    const sec = txt.slice(at + 1, (txt.indexOf('$$', at) + 1 || txt.length + 1) - 1).split('\n');
+    const name = (sec[1] || '').trim(), body = sec.slice(2).join('\n');
+    // ".TODAY...NE winds 15 kt. Seas 6 ft." -> periods
+    const periods = [];
+    for (const m of body.split(/\n(?=\.)/)) {
+      const k = /^\.([^.]+)\.\.\.([\s\S]*)$/.exec(m.trim()); if (k) periods.push({ name: k[1].trim(), text: k[2].replace(/\s+/g, ' ').trim() });
+    }
+    if (periods.length) return { name: name.replace(/[-.\s]+$/, '') || id, periods, updated: prod.issuanceTime || '' };
+  }
+  return { periods: [] };
+}
+
+// ═══ DAILY BRIEFING ════════════════════════════════════════════════
+// A short written forecast for the forecast spot, from all the models
+// together (their median), PredictWind's "Daily Briefing" made ours:
+// today and tonight, tomorrow, the next days, seas, pressure, how well the
+// models agree, tides, and which model has been best here lately.
+// Written with every forecast to weather/<vessel>-briefing; pushed to ntfy
+// once a day at briefHour (local at the spot) when briefPushEnabled.
+const median = a => { const v = a.filter(x => x !== null && x !== undefined && !Number.isNaN(x)).sort((p, q) => p - q); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+const cmp = d => d === null ? '' : COMPASS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
+function beaufort(kn) { return kn < 4 ? 'light airs' : kn < 7 ? 'light' : kn < 11 ? 'gentle' : kn < 17 ? 'moderate' : kn < 22 ? 'fresh' : kn < 28 ? 'strong' : kn < 34 ? 'near gale' : kn < 41 ? 'gale' : 'severe gale'; }
+function sky(codes, rain) {
+  const c = codes.filter(x => x !== null);
+  if (c.some(x => x >= 95)) return 'thunderstorms likely';
+  if (rain >= 1 && c.some(x => x >= 80 && x <= 82)) return 'showers';
+  if (rain >= 1 && c.some(x => x >= 51)) return 'rain';
+  if (rain >= .2) return 'a few showers';
+  const n = { clear: 0, part: 0, cloud: 0, fog: 0 };
+  c.forEach(x => { if (x <= 1) n.clear++; else if (x === 2) n.part++; else if (x === 45 || x === 48) n.fog++; else n.cloud++; });
+  const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
+  return { clear: 'mostly sunny', part: 'partly cloudy', cloud: 'mostly cloudy', fog: 'fog patches' }[top] + ', dry';
+}
+function consensus(data) {
+  const ok = Object.entries(data.models).filter(([, r]) => r.ok && r.h);
+  return data.time.map((t, i) => {
+    const g = k => ok.map(([, r]) => r.h[k] ? r.h[k][i] : null);
+    let x = 0, y = 0;
+    ok.forEach(([, r]) => { const d = r.h.wind_direction_10m[i], v = r.h.wind_speed_10m[i]; if (d !== null && v !== null) { x += Math.sin(d * Math.PI / 180) * Math.max(v, .1); y += Math.cos(d * Math.PI / 180) * Math.max(v, .1); } });
+    const ws = g('wind_speed_10m');
+    return { t, u: utcOf(t, data.off), ws: median(ws), wg: median(g('wind_gusts_10m')), wd: x || y ? (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 : null,
+             pr: median(g('precipitation')), code: median(g('weather_code')), codes: g('weather_code'), temp: median(g('temperature_2m')), p: median(g('pressure_msl')),
+             spread: ws.filter(v => v !== null).length > 1 ? Math.max(...ws.filter(v => v !== null)) - Math.min(...ws.filter(v => v !== null)) : 0,
+             per: Object.fromEntries(ok.map(([id, r]) => [id, r.h.wind_speed_10m[i]])) };
+  });
+}
+function period(hs) {
+  if (!hs.length) return null;
+  const ws = hs.map(h => h.ws).filter(v => v !== null), wg = hs.map(h => h.wg).filter(v => v !== null);
+  let x = 0, y = 0; hs.forEach(h => { if (h.wd !== null && h.ws !== null) { x += Math.sin(h.wd * Math.PI / 180) * h.ws; y += Math.cos(h.wd * Math.PI / 180) * h.ws; } });
+  const rain = hs.reduce((a, h) => a + (h.pr || 0), 0), tp = hs.map(h => h.temp).filter(v => v !== null);
+  return { lo: ws.length ? Math.round(Math.min(...ws)) : null, hi: ws.length ? Math.round(Math.max(...ws)) : null, gust: wg.length ? Math.round(Math.max(...wg)) : null,
+           dir: x || y ? cmp((Math.atan2(x, y) * 180 / Math.PI + 360) % 360) : '', rain, sky: sky(hs.flatMap(h => h.codes), rain),
+           tlo: tp.length ? Math.round(Math.min(...tp)) : null, thi: tp.length ? Math.round(Math.max(...tp)) : null };
+}
+function windTxt(p) {
+  if (!p || p.hi === null) return '';
+  const r = p.lo === p.hi ? `${p.hi}` : `${p.lo}–${p.hi}`;
+  return `${p.dir} ${r} kn (${beaufort(p.hi)})${p.gust !== null && p.gust >= p.hi + 4 ? `, gusts ${p.gust}` : ''}`;
+}
+async function writeBriefing(e, data) {
+  const H = consensus(data), now = Date.now(), tz = data.tzName || 'UTC';
+  const localDay = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: tz });
+  const localHr = ms => +new Date(ms).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' });
+  const dayName = ms => new Date(ms).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long' });
+  const today = localDay(now), fut = H.filter(h => h.u >= now - HOUR);
+  const byDay = {}; fut.forEach(h => { (byDay[localDay(h.u)] = byDay[localDay(h.u)] || []).push(h); });
+  const days = Object.keys(byDay).sort();
+  const S = [];
+  // today (what's left of it) and tonight
+  const td = byDay[today] || [];
+  const dayHrs = td.filter(h => localHr(h.u) >= 6 && localHr(h.u) < 18), nightHrs = fut.filter(h => { const hr = localHr(h.u); return (localDay(h.u) === today && hr >= 18) || (localDay(h.u) === days[1] && hr < 6); });
+  const pd = period(dayHrs), pn = period(nightHrs);
+  if (pd) S.push({ h: 'Today', t: `${windTxt(pd)}. ${pd.sky[0].toUpperCase() + pd.sky.slice(1)}${pd.rain >= .2 ? ` (${pd.rain.toFixed(1)} mm)` : ''}. ${pd.thi !== null ? `${pd.tlo}–${pd.thi}°F.` : ''}` });
+  if (pn) S.push({ h: 'Tonight', t: `${windTxt(pn)}. ${pn.sky.replace('mostly sunny', 'clear')[0].toUpperCase() + pn.sky.replace('mostly sunny', 'clear').slice(1)}.` });
+  if (days[1]) { const p = period(byDay[days[1]].filter(h => localHr(h.u) >= 6 && localHr(h.u) < 21)); if (p) S.push({ h: `Tomorrow (${dayName(byDay[days[1]][0].u)})`, t: `${windTxt(p)}. ${p.sky[0].toUpperCase() + p.sky.slice(1)}${p.rain >= .2 ? ` (${p.rain.toFixed(1)} mm)` : ''}. ${p.thi !== null ? `${p.tlo}–${p.thi}°F.` : ''}` }); }
+  const out = days.slice(2, 6).map(d => { const p = period(byDay[d].filter(h => localHr(h.u) >= 6 && localHr(h.u) < 21)); return p ? `${dayName(byDay[d][0].u).slice(0, 3)}: ${windTxt(p)}${/thunder|rain|showers/.test(p.sky) ? `, ${p.sky}` : ''}` : ''; }).filter(Boolean);
+  if (out.length) S.push({ h: 'Next days', t: out.join('. ') + '.' });
+  // seas
+  const w = data.marine;
+  if (w && w.time) {
+    const ix = new Map(w.time.map((t, k) => [t, k])), pick = hs => hs.map(h => ix.get(h.t)).filter(k => k !== undefined && w.wave_height[k] !== null);
+    const k1 = pick(fut.slice(0, 24)), k2 = pick(fut.slice(24, 96));
+    if (k1.length) {
+      const hs = k1.map(k => w.wave_height[k]), dir = cmp(median(k1.map(k => w.wave_direction[k]))), per = Math.round(median(k1.map(k => w.wave_period[k])) || 0);
+      let t = `${Math.min(...hs).toFixed(0) === Math.max(...hs).toFixed(0) ? Math.max(...hs).toFixed(0) : `${Math.min(...hs).toFixed(0)}–${Math.max(...hs).toFixed(0)}`} ft from the ${dir}${per ? `, ${per} s` : ''}`;
+      if (k2.length) { const mx = Math.max(...k2.map(k => w.wave_height[k])); if (mx >= Math.max(...hs) + 2) { const at = k2.find(k => w.wave_height[k] === mx); t += `; building to ${mx.toFixed(0)} ft ${dayName(utcOf(w.time[at], data.off))}`; } }
+      S.push({ h: 'Seas', t: t + '.' });
+    }
+  }
+  // pressure
+  const p0 = fut[0] && fut[0].p, p48 = fut.slice(0, 49).map(h => h.p).filter(v => v !== null);
+  if (p0 !== null && p0 !== undefined && p48.length > 6) {
+    const lo = Math.min(...p48), hi = Math.max(...p48), atLo = fut.find(h => h.p === lo);
+    S.push({ h: 'Pressure', t: `${Math.round(p0)} hPa now${lo <= p0 - 3 ? `, falling to ${Math.round(lo)} by ${dayName(atLo.u)} ${new Date(atLo.u).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric' })}` : hi >= p0 + 3 ? `, rising to ${Math.round(hi)}` : ', steady'}.` });
+  }
+  // model agreement
+  const n = Object.values(data.models).filter(r => r.ok).length;
+  if (n > 1) {
+    const by = fut.slice(0, 120), split = by.find(h => h.spread >= Math.max(6, (h.ws || 0) * .5));
+    if (!split) S.push({ h: 'Models', t: `The ${n} models agree well for the next 5 days (within a few knots).` });
+    else {
+      const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
+      const who = Object.entries(split.per).filter(([, v]) => v !== null).sort((a, b) => b[1] - a[1]).map(([id, v]) => `${names[id] || id} ${Math.round(v)}`).join(', ');
+      S.push({ h: 'Models', t: `${split.u - now < 24 * HOUR ? 'They differ already' : `Agree until ${dayName(split.u)}, then differ`}: ${who} kn on ${dayName(split.u)} ${new Date(split.u).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric' })}. Check the Graphs.` });
+    }
+  }
+  // tides, sun, best model here
+  try {
+    const wx = await fsGet(e, `weather/${e.VESSEL_ID}`, ['tides', 'tideStation', 'sunrise', 'sunset']) || {};
+    const tides = str(wx.tides).split(' / ').filter(Boolean).map(x => { const q = x.split(' '); return `${/^HIGH/i.test(x) ? 'high' : 'low'} ${q[1]} (${(q[2] || '').replace('ft', ' ft')})`; });
+    if (tides.length) S.push({ h: 'Tides', t: `${str(wx.tideStation) ? str(wx.tideStation).replace(/\b\w+/g, x => x[0] + x.slice(1).toLowerCase()) + ': ' : ''}${tides.join(', ')}.` });
+    if (str(wx.sunrise)) S.push({ h: 'Sun', t: `Rises ${str(wx.sunrise)}, sets ${str(wx.sunset)}.` });
+  } catch (err) {}
+  try { const b = await bestModel(e); if (b) S.push({ h: 'Best here lately', t: b }); } catch (err) {}
+  const place = data.place || 'the boat';
+  const title = `${new Date(now).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'short', day: 'numeric' })} · ${place}`;
+  const text = S.map(x => `${x.h}: ${x.t}`).join('\n');
+  await fsWrite(e, `weather/${e.VESSEL_ID}-briefing`, { data: JSON.stringify({ at: now, title, place, sections: S }), text, updatedAt: now }, false);
+  return { sections: S.length };
+}
+// The model closest to the boat's own wind over the last 3 days (as Validation scores it).
+async function bestModel(e) {
+  const [o, f] = await Promise.all([fsGet(e, `weather/${e.VESSEL_ID}-obs`), fsGet(e, `weather/${e.VESSEL_ID}-fchist`)]);
+  const O = parse(str(o && o.data), {}).h || {}, F = parse(str(f && f.data), {}).h0 || {}, from = Date.now() - 72 * HOUR, k10 = Math.pow(10 / (56 * .3048), .11);
+  const sc = {};
+  for (const [k, b] of Object.entries(O)) {
+    if (+k < from || b[0] < 3 || !F[k]) continue;
+    const ws = b[1] / b[0] * k10;
+    for (const [id, v] of Object.entries(F[k].m || {})) { if (v[0] === null) continue; (sc[id] = sc[id] || [0, 0])[0] += Math.abs(v[0] - ws); sc[id][1]++; }
+  }
+  const r = Object.entries(sc).filter(([, v]) => v[1] >= 6).map(([id, v]) => [id, v[0] / v[1]]).sort((a, b) => a[1] - b[1]);
+  if (!r.length) return '';
+  const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
+  return `${names[r[0][0]] || r[0][0]}, within ${r[0][1].toFixed(1)} kn of the boat's wind on average over the last 3 days${r[1] ? ` (next ${names[r[1][0]] || r[1][0]}, ${r[1][1].toFixed(1)} kn)` : ''}.`;
+}
+async function briefPush(e, st, force) {
+  const c = await fsGet(e, `alarms/${e.VESSEL_ID}`, ['briefPushEnabled', 'briefHour']) || {};
+  const on = !!(c.briefPushEnabled && c.briefPushEnabled.booleanValue), hour = num(c.briefHour) === null ? 7 : num(c.briefHour);
+  if (!on && !force) return { idle: true };
+  const b = await fsGet(e, `weather/${e.VESSEL_ID}-briefing`) || {}, B = parse(str(b.data), null);
+  if (!B) return { ok: false, note: 'no briefing written yet' };
+  const f = await fsGet(e, `weather/${e.VESSEL_ID}-forecast`, ['data']) || {}, tz = (parse(str(f.data), {}) || {}).tzName || 'UTC';
+  const now = Date.now(), day = new Date(now).toLocaleDateString('en-CA', { timeZone: tz });
+  const hr = +new Date(now).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' });
+  if (!force && (hr !== hour || st.briefDay === day)) return { idle: true };
+  const r = await sendNtfy(e, `Harvest Moon — ${B.title}`, B.sections.map(x => `${x.h}: ${x.t}`).join('\n\n'), 2, 'sunrise');
+  if (r === true && !force) await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { briefDay: day }, true);
+  return { ok: r === true, sent: r === true ? B.title : r };
 }

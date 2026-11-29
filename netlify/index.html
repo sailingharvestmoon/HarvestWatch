@@ -357,6 +357,21 @@ table.fc td.td em { position:absolute; left:2px; top:2px; font-size:max(8px, cal
 .va-err small { font-size:12px; font-weight:600; color:var(--muted); margin-left:2px; }
 #vaLead button { font-size:12.5px; }
 #vaGraph .dash-key { flex-wrap:wrap; row-gap:4px; }
+/* Daily briefing, marine forecast, graphs */
+.br-head { margin:6px 4px 12px; } .br-head h2 { font-size:20px; margin-bottom:2px; }
+.br-row .txt b { color:var(--accent); font-size:13px; text-transform:uppercase; letter-spacing:.04em; }
+.br-row .txt span { display:block; font-size:15.5px; line-height:1.45; color:var(--ink); white-space:normal; margin-top:2px; }
+.mf-zone > b { display:block; font-size:16px; margin-bottom:2px; } .mf-zone > .note { display:block; margin-bottom:6px; }
+.mf-p { padding:10px 0 0; border-top:1px solid var(--line); margin-top:10px; } .mf-p h4 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--accent); margin-bottom:3px; }
+.mf-p p { font-size:15px; line-height:1.45; }
+.vg-leg { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 6px; }
+.vg-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px 4px 4px; border-radius:999px; background:var(--surface); border:1px solid var(--line); font-size:13px; font-weight:600; }
+.vg-chip.off { opacity:.4; } .vg-chip .mb { width:20px; height:20px; font-size:11px; }
+.vg-card { margin-top:10px; padding:8px 4px 2px; touch-action:pan-y; }
+.vg-card svg { display:block; width:100%; font-size:10px; fill:var(--muted); }
+.vg-h { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px; padding:0 8px 2px; } .vg-h small { color:var(--muted); font-size:11px; }
+.vg-read { flex-basis:100%; min-height:16px; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); }
+.vg-read i { font-style:normal; font-weight:800; margin:0 2px 0 7px; }
 #vaGraph .dash-key span { white-space:nowrap; }
 .fc-wrap.small tr.cat th.fc-lab .fc-cat { padding-right:14px; }
 .fc-wrap { touch-action:pan-x pan-y; }
@@ -756,10 +771,13 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
   <main>
     <div class="wm-menu glass" id="wxMenu">
       <button data-v="dash" onclick="wxMenuGo('dash')"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3.5" width="7" height="5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="15.5" width="7" height="5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="11.5" width="7" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Dashboard</button>
+      <button data-v="brief" onclick="wxMenuGo('brief')"><svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Daily Briefing</button>
       <button data-v="weather" onclick="wxMenuGo('weather')"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M3.5 14.5h17M9 4.5v15" stroke="currentColor" stroke-width="1.8"/></svg>Tables</button>
+      <button data-v="graphs" onclick="wxMenuGo('graphs')"><svg viewBox="0 0 24 24"><path d="M4 4v16h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Graphs</button>
       <button data-v="maps" onclick="wxMenuGo('maps')"><svg viewBox="0 0 24 24"><path d="M3 8h12a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Weather maps</button>
       <button data-v="fronts" onclick="wxMenuGo('fronts')"><svg viewBox="0 0 24 24"><path d="M4 18a9 9 0 0 1 9-9M8 18a5 5 0 0 1 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15 6l3 3-3 3M17 13l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Fronts</button>
       <button data-v="passage" onclick="wxMenuGo('passage')"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 17c5-1 2-8 8-9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.5 2.5"/></svg>Passage</button>
+      <button data-v="marine" onclick="wxMenuGo('marine')"><svg viewBox="0 0 24 24"><path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15c1 0 1-1 2-1s1 1 2 1 1-1 2-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Marine forecast</button>
       <button data-v="valid" onclick="wxMenuGo('valid')"><svg viewBox="0 0 24 24"><path d="M7 4h10v4a5 5 0 0 1-10 0z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 6H4.5a2.5 2.5 0 0 0 2.6 3.4M17 6h2.5a2.5 2.5 0 0 1-2.6 3.4M12 13v4M8 20h8M9.5 17h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Validation</button>
     </div>
     <!-- ANCHOR -->
@@ -866,6 +884,27 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
       <div class="section-title">Offline copy</div>
       <div class="card pad" id="offCard"></div>
       <p class="note" id="wxAge" style="text-align:center;margin-top:14px;"></p>
+    </section>
+
+    <!-- DAILY BRIEFING: a written forecast, from the weather worker -->
+    <section class="view scroll wx-page" id="view-brief">
+      <div class="wx-head"><button onclick="wxMenu()" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button><button class="wx-title loc-title" onclick="openLoc()"><span>Boat position</span><svg viewBox="0 0 14 14"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span></span></div>
+      <div id="brBox"></div>
+    </section>
+
+    <!-- GRAPHS: every model as lines, PredictWind's Graphs -->
+    <section class="view scroll wx-page" id="view-graphs">
+      <div class="wx-head"><button onclick="wxMenu()" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button><button class="wx-title loc-title" onclick="openLoc()"><span>Boat position</span><svg viewBox="0 0 14 14"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span></span></div>
+      <div class="seg" id="vgDays" style="margin-top:4px"><button data-d="3" onclick="vgSet(3)">3 days</button><button data-d="7" onclick="vgSet(7)">7 days</button></div>
+      <div class="vg-leg" id="vgLeg"></div>
+      <div id="vgBox"></div>
+      <p class="note" style="margin:8px 4px 0;">Drag across a graph to read every model at that hour. Tap a model above to hide or show it (the Tables use the same choice). Shaded hours are night.</p>
+    </section>
+
+    <!-- MARINE FORECAST: the official NWS text for the boat's marine zone (PredictWind's GMDSS) -->
+    <section class="view scroll wx-page" id="view-marine">
+      <div class="wx-head"><button onclick="wxMenu()" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button><button class="wx-title loc-title" onclick="openLoc()"><span>Boat position</span><svg viewBox="0 0 14 14"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span></span></div>
+      <div id="mfBox"></div>
     </section>
 
     <!-- VALIDATION: which model has been right at the boat (PredictWind's Validation) -->
@@ -1155,7 +1194,8 @@ const DEF = {
   aisEnabled: false, aisWarnM: 50, aisCollisionM: 5, aisSpeedKn: 3, aisTcpaMin: 20,
   deadmanEnabled: true, deadmanDelayMin: 30, dailyPingEnabled: false, dailyPingHour: 8,
   bowOffsetEnabled: true, bowOffsetFt: 30, loaFt: 38, magVarDeg: 0,
-  fcAlertEnabled: false, fcAlertWindKn: 25, fcAlertGustKn: 33, fcAlertPressHpa: 4, fcAlertHours: 48, fcAlertModels: 2
+  fcAlertEnabled: false, fcAlertWindKn: 25, fcAlertGustKn: 33, fcAlertPressHpa: 4, fcAlertHours: 48, fcAlertModels: 2,
+  briefPushEnabled: false, briefHour: 7
 };
 function C(k) {
   const f = S.cfg[k];
@@ -2096,13 +2136,18 @@ const ALERTS = [
     summary: () => `${C('fcAlertWindKn')} kn wind · ${C('fcAlertGustKn')} kn gusts · next ${C('fcAlertHours')} h`,
     now: () => FCA.err && FCA.err !== 'none' ? `Not sent: ${FCA.err}` : FCA.last ? `Last: ${FCA.last}` : '',
     saved: 'Saved — checked with the next hourly forecast' },
+  { id: 'brief', icon: '📰', name: 'Daily briefing', en: 'briefPushEnabled', always: true,
+    desc: 'The Daily Briefing (menu → Daily Briefing) pushed to your phone once a day: today and tonight, tomorrow, the next days, seas, pressure, how well the models agree, tides, and which model has been best here lately. The hour is local time at the forecast spot.',
+    fields: [{ k: 'briefHour', label: 'Send at', min: 0, max: 23, step: 1, unit: ':00', int: true, hour: true }],
+    summary: () => `at ${String(C('briefHour')).padStart(2, '0')}:00`,
+    saved: 'Saved — the briefing comes at that hour each day' },
   { id: 'offline', icon: '🔌', name: 'Boat offline', en: 'deadmanEnabled', latch: 'staleAlerted',
     desc: 'The boat schedules this alert ahead of time and keeps pushing it back while it is alive. If the Pi, the Vesper or the internet dies, it arrives on its own — nothing needs to be working for it to reach you.',
     fields: [{ k: 'deadmanDelayMin', label: 'Alert after silence of', min: 15, max: 180, step: 5, unit: 'min' }],
     summary: () => `after ${C('deadmanDelayMin')} min` },
   { id: 'daily', icon: '✅', name: 'Daily all-clear', en: 'dailyPingEnabled',
     desc: 'Silence means either all is well or the alert chain is broken. A morning "all watchers healthy" push makes a missing one noticeable.',
-    fields: [{ k: 'dailyPingHour', label: 'Send at', min: 0, max: 23, step: 1, unit: ':00' }],
+    fields: [{ k: 'dailyPingHour', label: 'Send at', min: 0, max: 23, step: 1, unit: ':00', hour: true }],
     summary: () => `at ${String(C('dailyPingHour')).padStart(2, '0')}:00` }
 ];
 // What the weather worker last did with forecast warnings (weather/<vessel>-wxstate).
@@ -2177,7 +2222,7 @@ function openAlertPage(id) {
   const [cls, lbl] = alertStatus(a);
   const fields = a.fields.map(f => {
     const v = f.local ? P[f.k] : C(f.k);
-    const dv = f.k === 'dailyPingHour' ? String(v).padStart(2, '0') : v;
+    const dv = f.hour ? String(v).padStart(2, '0') : v;
     return `<div class="field">
       <div class="field-head"><label for="ap_${f.k}">${f.label}</label><output><span id="apo_${f.k}">${dv}</span><small>${f.unit}</small></output></div>
       <input type="range" id="ap_${f.k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${v}">
@@ -2195,7 +2240,7 @@ function openAlertPage(id) {
     <p class="note" style="margin:12px 4px 0;">${a.desc}</p>${extra}`;
   a.fields.forEach(f => $('ap_' + f.k).addEventListener('input', e => {
     const v = +e.target.value;
-    $('apo_' + f.k).textContent = f.k === 'dailyPingHour' ? String(v).padStart(2, '0') : v;
+    $('apo_' + f.k).textContent = f.hour ? String(v).padStart(2, '0') : v;
     if (f.k === 'radius' && L_.circle) L_.circle.setRadius(v * M_PER_FT);
   }));
   $('alertPage').classList.add('open');
@@ -2746,6 +2791,123 @@ function fcExpandAll() {
   saveFcu(); paintForecast();
 }
 
+// ═══ DAILY BRIEFING / MARINE FORECAST ══════════════════════════════
+// Both written by the weather worker: the briefing from all the models
+// together with every forecast (weather/<vessel>-briefing), the official
+// NWS marine forecast for the boat's zone every 3 h (weather/<vessel>-marine).
+const BR = { b: null, m: null, atB: 0, atM: 0 };
+async function wxDoc(k) {
+  try { const r = await fetch(`${FSB}/weather/${VESSEL}-${k}`, { cache: 'no-store' }); if (!r.ok) return null; return JSON.parse(str(((await r.json()).fields || {}).data) || 'null'); } catch (e) { return null; }
+}
+async function loadBrief(force) {
+  paintBrief();
+  if (!force && BR.atB && Date.now() - BR.atB < 5 * 60000) return;
+  BR.b = await wxDoc('briefing'); BR.atB = Date.now(); paintBrief();
+}
+function paintBrief() {
+  const el = $('brBox'); if (!el) return;
+  const B = BR.b;
+  if (!BR.atB) { el.innerHTML = '<p class="note" style="padding:16px 4px">Loading…</p>'; return; }
+  if (!B) { el.innerHTML = '<div class="card pad"><p class="note">No briefing yet. The weather worker writes one with every hourly forecast.</p></div>'; return; }
+  el.innerHTML = `<div class="br-head"><h2>${esc(B.title)}</h2><span class="note">Written ${ago(B.at)} from all the models together</span></div>`
+    + `<div class="list">${B.sections.map(x => `<div class="row br-row"><div class="txt"><b>${esc(x.h)}</b><span>${esc(x.t)}</span></div></div>`).join('')}</div>`
+    + `<p class="note" style="margin:10px 4px 0">To have it pushed to your phone each morning: Alerts → Daily briefing. The Graphs, Tables and Marine forecast have the detail behind it.</p>`;
+}
+async function loadMarine(force) {
+  paintMarine();
+  if (!force && BR.atM && Date.now() - BR.atM < 10 * 60000) return;
+  BR.m = await wxDoc('marine'); BR.atM = Date.now(); paintMarine();
+}
+function paintMarine() {
+  const el = $('mfBox'); if (!el) return;
+  const M = BR.m;
+  if (!BR.atM) { el.innerHTML = '<p class="note" style="padding:16px 4px">Loading…</p>'; return; }
+  if (!M || !M.zones || !M.zones.length) { el.innerHTML = '<div class="card pad"><p class="note">No marine forecast yet. The weather worker fetches the NWS forecast for the boat\'s marine zone every 3 hours.</p></div>'; return; }
+  el.innerHTML = M.zones.map(z => `<div class="section-title">${z.type === 'offshore' ? 'Offshore waters' : 'Coastal waters'} · ${esc(z.id)}</div>`
+    + `<div class="card pad mf-zone"><b>${esc(z.name)}</b><span class="note">${z.updated ? 'Issued ' + esc(new Date(z.updated).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + ' · ' : ''}NOAA / National Weather Service</span>`
+    + z.periods.map(x => `<div class="mf-p"><h4>${esc(x.name)}</h4><p>${esc(x.text)}</p></div>`).join('') + '</div>').join('')
+    + `<p class="note" style="margin:10px 4px 0">The official forecast for the marine zone the boat is in, checked every 3 hours (fetched ${ago(M.at)}). It is what NOAA broadcasts on VHF and NAVTEX.</p>`;
+}
+
+// ═══ GRAPHS: every model as lines ══════════════════════════════════
+// PredictWind's Graphs: wind, gusts, direction, pressure, rain, air temp,
+// cloud and waves for the forecast spot, one line per model, night shaded.
+// Drag across any graph to read every model at that hour.
+const VG = { days: 3, cols: [], cur: -1 };
+const VG_CHARTS = [
+  { id: 'wind', t: 'Wind speed', u: 'kn', k: 'wind_speed_10m', bands: true },
+  { id: 'gust', t: 'Gusts', u: 'kn', k: 'wind_gusts_10m', bands: true },
+  { id: 'dir', t: 'Direction (from)', u: '°', k: 'wind_direction_10m', dir: true },
+  { id: 'press', t: 'Pressure', u: 'hPa', k: 'pressure_msl' },
+  { id: 'rain', t: 'Rain', u: 'mm/h', k: 'precipitation', min0: true },
+  { id: 'temp', t: 'Air temperature', u: '°F', k: 'temperature_2m' },
+  { id: 'cloud', t: 'Cloud', u: '%', k: 'cloud_cover', fixed: [0, 100] },
+  { id: 'wave', t: 'Waves', u: 'ft', marine: true, min0: true }
+];
+function vgSet(d) { VG.days = d; paintGraphs(); }
+const vgColor = m => m.id === 'ecmwf' ? 'var(--ink)' : m.bg;
+function vgSeries(c, m) {
+  if (c.marine) { const w = FC.marine; if (!w) return null; const ix = new Map(w.time.map((t, k) => [t, k])); return VG.cols.map(i => { const k = ix.get(FC.time[i]); return k === undefined ? null : w.wave_height[k]; }); }
+  const r = FC.models[m.id]; if (!r || !r.ok || !r.h || !r.h[c.k]) return null;
+  return VG.cols.map(i => r.h[c.k][i]);
+}
+function paintGraphs() {
+  const box = $('vgBox'); if (!box) return;
+  document.querySelectorAll('#vgDays button').forEach(b => b.classList.toggle('on', +b.dataset.d === VG.days));
+  if (!FC) { box.innerHTML = `<p class="note" style="padding:16px 4px">${fcLoading ? 'Loading the forecast…' : 'No forecast yet.'}</p>`; $('vgLeg').innerHTML = ''; return; }
+  const nowLocal = new Date(Date.now() + (FC.off || 0) * 1000).toISOString().slice(0, 13) + ':00';
+  VG.cols = []; FC.time.forEach((t, i) => { if (t >= nowLocal && VG.cols.length < VG.days * 24) VG.cols.push(i); });
+  const avail = MODELS.filter(m => FC.models[m.id] && FC.models[m.id].ok), shown = avail.filter(m => !FCU.hide.includes(m.id));
+  $('vgLeg').innerHTML = avail.map(m => `<button class="vg-chip${FCU.hide.includes(m.id) ? ' off' : ''}" onclick="fcShowModel('${m.id}', ${FCU.hide.includes(m.id)});paintGraphs()">${mBadge(m)}<span>${m.label}</span></button>`).join('');
+  const W = Math.max(300, box.clientWidth || 360), H = 150, L = 34, R = 8, T = 8, B = 20, pw = W - L - R, ph = H - T - B, n = VG.cols.length;
+  const X = k => L + (n > 1 ? k * pw / (n - 1) : 0);
+  const sun = {}; if (FC.daily && FC.daily.time) FC.daily.time.forEach((d, k) => sun[d] = [FC.daily.sunrise[k], FC.daily.sunset[k]]);
+  const night = i => { const t = FC.time[i], s0 = sun[t.slice(0, 10)]; return s0 ? (t < s0[0].slice(0, 13) + ':00' || t > s0[1]) : false; };
+  let bg = '';                                   // night shading and day lines, shared by every graph
+  let n0 = -1; VG.cols.forEach((i, k) => { const nt = night(i); if (nt && n0 < 0) n0 = k; if (n0 >= 0 && (!nt || k === n - 1)) { const x0 = X(n0) - pw / n / 2, x1 = X(nt ? k : k - 1) + pw / n / 2; bg += `<rect x="${Math.max(L, x0).toFixed(1)}" y="${T}" width="${(Math.min(W - R, x1) - Math.max(L, x0)).toFixed(1)}" height="${ph}" fill="var(--ink)" opacity=".06"/>`; n0 = -1; } });
+  VG.cols.forEach((i, k) => { const t = FC.time[i]; if (t.slice(11, 13) === '00' && k > 0) bg += `<line x1="${X(k)}" x2="${X(k)}" y1="${T}" y2="${T + ph}" stroke="var(--muted)" opacity=".5"/><text x="${X(k) + 3}" y="${H - 5}" style="font-weight:600">${new Date(t.slice(0, 10) + 'T12:00').toLocaleDateString('en-US', { weekday: 'short' })} ${+t.slice(8, 10)}</text>`;
+    else if (VG.days <= 3 && t.slice(11, 13) === '12') bg += `<text x="${X(k)}" y="${H - 5}" text-anchor="middle" opacity=".7">noon</text>`; });
+  box.innerHTML = VG_CHARTS.map(c => {
+    const series = c.marine ? [[{ id: 'wave', label: 'GFS-Wave', bg: '#1f64b8' }, vgSeries(c)]].filter(x => x[1]) : shown.map(m => [m, vgSeries(c, m)]).filter(x => x[1]);
+    if (!series.length) return '';
+    const vals = series.flatMap(x => x[1]).filter(v => v !== null && v !== undefined);
+    if (!vals.length) return '';
+    let lo = c.fixed ? c.fixed[0] : c.dir ? 0 : c.min0 || c.bands ? 0 : Math.floor(Math.min(...vals)), hi = c.fixed ? c.fixed[1] : c.dir ? 360 : Math.max(...vals);
+    if (!c.fixed && !c.dir) { const span = Math.max(hi - lo, c.u === 'hPa' ? 6 : c.u === 'mm/h' ? 2 : c.u === 'ft' ? 3 : 10); const st = span > 40 ? 10 : span > 16 ? 5 : span > 6 ? 2 : 1; lo = Math.floor(lo / st) * st; hi = Math.ceil((lo + Math.max(span, hi - lo) * 1.08) / st) * st; }
+    const Y = v => T + ph - (v - lo) / (hi - lo) * ph, step = c.dir ? 90 : (hi - lo) > 40 ? 10 : (hi - lo) > 16 ? 5 : (hi - lo) > 6 ? 2 : 1;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" data-c="${c.id}">`;
+    if (c.bands) for (const [a, b, col] of [[0, 10, '#3fa2ef'], [10, 15, '#6fe86a'], [15, 20, '#e9ef45'], [20, 25, '#f7a636'], [25, 35, '#e8433a'], [35, 999, '#cf3c99']]) { if (a >= hi) break; svg += `<rect x="${L - 5}" y="${Y(Math.min(b, hi))}" width="4" height="${Y(a) - Y(Math.min(b, hi))}" fill="${col}"/>`; }
+    for (let v = lo; v <= hi + 1e-9; v += step) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${Y(v) + 3.5}" text-anchor="end">${c.dir ? ['N', 'E', 'S', 'W', 'N'][v / 90] : v}</text>`;
+    svg += bg;
+    for (const [m, ys] of series) {
+      if (c.dir) { ys.forEach((v, k) => { if (v !== null && k % (VG.days > 3 ? 3 : 2) === 0) svg += `<circle cx="${X(k).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.3" fill="${vgColor(m)}"/>`; }); continue; }
+      let d = '', pen = false; ys.forEach((v, k) => { if (v === null || v === undefined) { pen = false; return; } d += (pen ? 'L' : 'M') + X(k).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; });
+      svg += `<path d="${d}" fill="none" stroke="${vgColor(m)}" stroke-width="${c.marine ? 2.4 : 1.8}" stroke-linejoin="round" opacity=".92"/>`;
+    }
+    svg += `<line class="vg-cur" x1="0" x2="0" y1="${T}" y2="${T + ph}" stroke="var(--accent)" stroke-width="1.5" style="display:none"/></svg>`;
+    return `<div class="card vg-card"><div class="vg-h"><b>${c.t}</b><small>${c.u}</small><span class="vg-read" id="vgr_${c.id}"></span></div>${svg}</div>`;
+  }).join('');
+  VG.geom = { L, pw, n, W };
+  if (VG.cur >= 0) vgCursor(VG.cur);
+}
+function vgCursor(k) {
+  VG.cur = k; const g = VG.geom; if (!g || k < 0 || k >= VG.cols.length) return;
+  const x = g.L + (g.n > 1 ? k * g.pw / (g.n - 1) : 0), i = VG.cols[k], t = FC.time[i];
+  const when = new Date(t + ':00').toLocaleString('en-US', { weekday: 'short', hour: 'numeric' });
+  const shown = MODELS.filter(m => FC.models[m.id] && FC.models[m.id].ok && !FCU.hide.includes(m.id));
+  document.querySelectorAll('#vgBox svg').forEach(sv => {
+    const ln = sv.querySelector('.vg-cur'); ln.setAttribute('x1', x); ln.setAttribute('x2', x); ln.style.display = '';
+    const c = VG_CHARTS.find(z => z.id === sv.dataset.c), rd = $('vgr_' + c.id);
+    if (c.marine) { const ys = vgSeries(c); rd.innerHTML = `${when} · ${ys && ys[k] !== null ? ys[k].toFixed(1) + ' ft' : '–'}`; return; }
+    rd.innerHTML = when + ' ' + shown.map(m => { const v = (vgSeries(c, m) || [])[k]; return v === null || v === undefined ? '' : `<i style="color:${vgColor(m)}">${m.ltr}</i>${c.dir ? compass(v) : c.u === 'mm/h' ? v.toFixed(1) : Math.round(v)}`; }).filter(Boolean).join(' ');
+  });
+}
+(function vgTouch() {
+  const box = $('vgBox'); if (!box) return;
+  const at = e => { const sv = e.target.closest && e.target.closest('svg'); if (!sv || !VG.geom) return; const r = sv.getBoundingClientRect(), g = VG.geom; const x = (e.clientX - r.left) * g.W / r.width; vgCursor(Math.max(0, Math.min(g.n - 1, Math.round((x - g.L) / g.pw * (g.n - 1))))); };
+  box.addEventListener('pointerdown', at); box.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') at(e); });
+})();
+
 // ═══ VALIDATION ════════════════════════════════════════════════════
 // Which model has been right at the boat lately: each model's wind for an
 // hour (as forecast then, or a day ahead: weather/<vessel>-fchist) against
@@ -3101,7 +3263,7 @@ const WM_LAYERS = [
   { id: 'temp', label: 'Air Temp', ico: '🌡', key: 'ta', unit: '°F', stops: 'temp' },
   { id: 'sst', label: 'Sea Temp', ico: '🌊', key: 'st', unit: '°F', stops: 'temp', marine: true }
 ];
-const WMP = { a: { model: 'gfs', layer: 'wind' }, b: { model: 'ecmwf', layer: 'wind' }, split: false, flow: true, speed: .5, opacity: .85, iso: true };
+const WMP = { a: { model: 'gfs', layer: 'wind' }, b: { model: 'ecmwf', layer: 'wind' }, split: false, flow: true, speed: .5, opacity: .85, iso: true, obs: true, light: false };
 function wmPrefsFromCfg(c) {
   const side = (v, d) => { const [m, l] = str(v).split('|'); if (MODELS.some(x => x.id === m)) d.model = m; if (WM_LAYERS.some(x => x.id === l)) d.layer = l; };
   if (c.wmA) side(c.wmA, WMP.a);
@@ -3109,11 +3271,13 @@ function wmPrefsFromCfg(c) {
   if (c.wmSplit !== undefined) WMP.split = bool(c.wmSplit);
   if (c.wmFlow !== undefined) WMP.flow = bool(c.wmFlow);
   if (c.wmIso !== undefined) WMP.iso = bool(c.wmIso);
+  if (c.wmObs !== undefined) WMP.obs = bool(c.wmObs);
+  if (c.wmLight !== undefined) WMP.light = bool(c.wmLight);
   if (c.wmSpeed !== undefined) WMP.speed = num(c.wmSpeed) || .5;
   if (c.wmAlpha !== undefined) WMP.opacity = num(c.wmAlpha) || .85;   // (wmOpacity, the old 60% default, is no longer read)
 }
 function wmSavePrefs() {
-  writeAlarms({ wmA: fS(WMP.a.model + '|' + WMP.a.layer), wmB: fS(WMP.b.model + '|' + WMP.b.layer), wmSplit: fB(WMP.split), wmFlow: fB(WMP.flow), wmIso: fB(WMP.iso), wmSpeed: fD(WMP.speed), wmAlpha: fD(WMP.opacity) });
+  writeAlarms({ wmA: fS(WMP.a.model + '|' + WMP.a.layer), wmB: fS(WMP.b.model + '|' + WMP.b.layer), wmSplit: fB(WMP.split), wmFlow: fB(WMP.flow), wmIso: fB(WMP.iso), wmObs: fB(WMP.obs), wmLight: fB(WMP.light), wmSpeed: fD(WMP.speed), wmAlpha: fD(WMP.opacity) });
 }
 
 // ─── colour helpers ─────────────────────────────────────────────
@@ -3338,6 +3502,7 @@ function initMaps() {
     if (now !== WM.lastSrc) wmRefreshData(); else wmMaybeAsk();
   }));
   if (window.ResizeObserver) new ResizeObserver(() => { if (WM.ready) wmLayout(); }).observe($('wmStage'));
+  if (WMP.light) setTimeout(wmLightSet, 100);
   // divider drag
   const div = $('wmDivider');
   let dragging = false;
@@ -3823,7 +3988,7 @@ function wmPlaces(s, o) {
   }
   L.DomUtil.setPosition(cv, o);
   const ctx = s.lctx; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W_, H_);
-  if (!WPL.list) { wmPlacesLoad(); return; }
+  if (!WPL.list) { wmPlacesLoad(); wmObsDraw(s, ctx); return; }
   const m = s.map, z = m.getZoom() + .01, b = m.getBounds(), pad = .3 / Math.pow(2, Math.max(0, z - 6));
   const S_ = b.getSouth() - pad, N_ = b.getNorth() + pad, W0 = b.getWest() - pad, E0 = b.getEast() + pad;
   const shown = [];
@@ -3833,6 +3998,7 @@ function wmPlaces(s, o) {
     const pt = m.latLngToContainerPoint([p[1], p[2]]);
     shown.push([p[0], pt.x, pt.y, p[4]]);
   }
+  wmObsDraw(s, ctx);
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
   for (const pass of [0, 1]) {                              // all the dark edges first, then the letters
     for (const [name, x, y, big] of shown) {
@@ -3846,6 +4012,98 @@ function wmPlaces(s, o) {
       }
     }
   }
+}
+// ─── Observations: buoys and airports (weather/<vessel>-stations) ──
+// Written by the weather worker every 20 min: NOAA NDBC buoys and METARs.
+// A disc in the wind's colour with the speed in knots, and an arrow the way
+// the wind is blowing; airports square, buoys round. Dimmed when over 90 min old.
+const WOB = { list: null, at: 0, p: null };
+function wobLoad(force) {
+  if (WOB.p || (!force && WOB.at && Date.now() - WOB.at < 10 * 60000)) return;
+  WOB.p = fetch(`${FSB}/weather/${VESSEL}-stations`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+    .then(j => { const d = j && JSON.parse(str((j.fields || {}).data) || 'null'); if (d && d.s) { WOB.list = d.s; wmQueueDraw(); } })
+    .catch(() => {}).finally(() => { WOB.p = null; WOB.at = Date.now(); });
+}
+function wmObsDraw(s, ctx) {
+  s.obsPts = [];
+  if (!WMP.obs) return;
+  if (!WOB.list) { wobLoad(); return; }
+  wobLoad();
+  const m = s.map, b = m.getBounds().pad(.05), c = [0, 0, 0, 0];
+  for (const r of WOB.list) {
+    const [kind, , la, lo, t, wd, ws] = r;
+    if (!b.contains([la, lo])) continue;
+    const p = m.latLngToContainerPoint([la, lo]), old = Date.now() - t > 90 * 60000;
+    s.obsPts.push([p.x, p.y, r]);
+    ctx.save(); ctx.globalAlpha = old ? .55 : 1;
+    if (wd !== null && ws !== null && ws >= 1) {                 // arrow the way the wind blows
+      const a = (wd + 180) * Math.PI / 180, dx = Math.sin(a), dy = -Math.cos(a), L0 = 11, L1 = 26;
+      ctx.strokeStyle = 'rgba(8,14,22,.8)'; ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(p.x + dx * L0, p.y + dy * L0); ctx.lineTo(p.x + dx * L1, p.y + dy * L1); ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(p.x + dx * L0, p.y + dy * L0); ctx.lineTo(p.x + dx * L1, p.y + dy * L1);
+      const hx = p.x + dx * L1, hy = p.y + dy * L1, ax = Math.sin(a + 2.6), ay = -Math.cos(a + 2.6), bx = Math.sin(a - 2.6), by = -Math.cos(a - 2.6);
+      ctx.moveTo(hx + ax * 6, hy + ay * 6); ctx.lineTo(hx, hy); ctx.lineTo(hx + bx * 6, hy + by * 6); ctx.stroke();
+    }
+    if (ws !== null) rampColor(WM_RGBA.wind, ws, c);
+    const fill = ws === null ? '#9aa5b1' : `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`, R = 11;
+    ctx.fillStyle = fill; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); if (kind === 'm') ctx.roundRect(p.x - R, p.y - R, 2 * R, 2 * R, 5); else ctx.arc(p.x, p.y, R, 0, 2 * Math.PI);
+    ctx.fill(); ctx.stroke();
+    const lum = ws === null ? 150 : .299 * c[0] + .587 * c[1] + .114 * c[2];
+    ctx.fillStyle = lum > 160 ? '#14212d' : '#fff'; ctx.font = '700 11px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(ws === null ? '–' : ws < 1 ? '0' : Math.round(ws), p.x, p.y + .5);
+    ctx.restore();
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+// A tap near a station: its card instead of the model's read-out.
+function wmStationAt(s, ll) {
+  if (!s.obsPts || !s.obsPts.length) return null;
+  const p = s.map.latLngToContainerPoint(ll);
+  let best = null, bd = 18 * 18;
+  for (const q of s.obsPts) { const d = (q[0] - p.x) ** 2 + (q[1] - p.y) ** 2; if (d < bd) { bd = d; best = q[2]; } }
+  return best;
+}
+function wmStationCard(s, r) {
+  const [kind, id, la, lo, t, wd, ws, wg, wh, wp, pr, at, wt, name] = r;
+  const W = '<svg viewBox="0 0 24 24"><path d="M3 8h12a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const rows = [];
+  rows.push([W, ws === null ? 'No wind reported' : ws < 1 ? 'Calm' : `${wd !== null ? compass(wd) + ' ' : ''}${Math.round(ws)} kn${wg !== null && wg > ws ? `, gusts ${Math.round(wg)}` : ''}`]);
+  if (wh !== null) rows.push(['<span style="font-size:17px">〜</span>', `Waves ${wh.toFixed(1)} ft${wp !== null ? ` · ${Math.round(wp)} s` : ''}`]);
+  if (pr !== null) rows.push(['<span style="font-size:15px">◠</span>', `${Math.round(pr)} hPa`]);
+  if (at !== null || wt !== null) rows.push(['<span style="font-size:15px">🌡</span>', [at !== null ? `Air ${at}°F` : '', wt !== null ? `water ${wt}°F` : ''].filter(Boolean).join(' · ')]);
+  const title = kind === 'm' ? `${esc(name || id)} <small>${esc(id)}</small>` : `NOAA buoy ${esc(id)}`;
+  const pt = s.map.latLngToContainerPoint([la, lo]), left = pt.x > s.map.getSize().x / 2;
+  const html = `<div class="wm-tap${left ? ' left' : ''}"><div class="card glass"><div class="m">${title} · ${ago(t)}</div>${rows.map(([i, x]) => `<div class="r"><i>${i}</i>${x}</div>`).join('')}`
+    + `<button class="x" onclick="event.stopPropagation();wmTapClose()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button></div></div>`;
+  s.tap = L.marker([la, lo], { icon: L.divIcon({ className: 'wm-tap-icon', html, iconSize: [0, 0], iconAnchor: [0, 0] }), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(s.map);
+  const el = s.tap.getElement(); if (el) { el.style.pointerEvents = 'none'; const x = el.querySelector('.x'); if (x) { x.style.pointerEvents = 'auto'; L.DomEvent.disableClickPropagation(x); } }
+  wmFitCard(s);
+}
+// ─── Lightning ──────────────────────────────────────────────────
+// NOAA nowCOAST's lightning strike density (WMS), refreshed every 5 min;
+// Blitzortung's community network (lightningmaps.org tiles) if NOAA's
+// doesn't answer. Both are "now", whatever the time bar says.
+const WLT = { src: 0, timer: null };
+function wmLightLayer(src) {
+  const lay = src === 1
+    ? L.tileLayer('https://tiles.lightningmaps.org/?x={x}&y={y}&z={z}&s=256&t=5&_={b}', { pane: 'wmLight', opacity: .95, maxNativeZoom: 10, maxZoom: 19, b: () => Math.floor(Date.now() / 300000) })
+    : L.tileLayer.wms('https://nowcoast.noaa.gov/geoserver/lightning_detection/wms', { layers: 'ldn_lightning_strike_density', format: 'image/png', transparent: true, version: '1.3.0', pane: 'wmLight', opacity: .9 });
+  let bad = 0, good = 0;
+  lay.on('tileload', () => { good++; });
+  lay.on('tileerror', () => { if (++bad >= 4 && !good && WLT.src === src && src === 0) { WLT.src = 1; wmLightSet(); } });
+  return lay;
+}
+function wmLightSet() {
+  WM.sides.forEach(s => {
+    if (s.light) { s.map.removeLayer(s.light); s.light = null; }
+    if (!WMP.light) return;
+    if (!s.map.getPane('wmLight')) { const pn = s.map.createPane('wmLight'); pn.style.zIndex = 366; pn.style.pointerEvents = 'none'; }
+    s.light = wmLightLayer(WLT.src).addTo(s.map);
+  });
+  clearInterval(WLT.timer);
+  if (WMP.light) WLT.timer = setInterval(() => { if ($('view-maps').classList.contains('active')) WM.sides.forEach(s => { if (!s.light) return; if (s.light.setParams) s.light.setParams({ _t: Date.now() }); else s.light.redraw(); }); }, 5 * 60000);
 }
 // Isobars: marching squares over the screen-sampled pressure field.
 function wmContours(ctx, vals, cw, ch, B, over) {
@@ -3921,11 +4179,21 @@ function wmDmm(v, lat) {
   const h = lat ? (v >= 0 ? 'N' : 'S') : (v >= 0 ? 'E' : 'W'), a = Math.abs(v), d = Math.floor(a);
   return `${d}° ${((a - d) * 60).toFixed(3).padStart(6, '0')} ${h}`;
 }
+// Keep the tap card inside the map: shift it back in from whichever edge it crosses.
+function wmFitCard(s) {
+  const el = s.tap && s.tap.getElement(), card = el && el.querySelector('.card'); if (!card) return;
+  const m = s.map.getContainer().getBoundingClientRect(), r = card.getBoundingClientRect(), pad = 8;
+  const dx = r.left < m.left + pad ? m.left + pad - r.left : r.right > m.right - pad ? m.right - pad - r.right : 0;
+  const dy = r.top < m.top + 64 ? m.top + 64 - r.top : r.bottom > m.bottom - 80 ? m.bottom - 80 - r.bottom : 0;
+  if (dx || dy) card.style.transform = `translate(${dx.toFixed(0)}px, ${dy.toFixed(0)}px)`;
+}
 function wmTapClose() { WM.sides.forEach(s => { if (s.tap) { s.map.removeLayer(s.tap); s.tap = null; } }); }
 function wmReadout(s, ll) {
   if (MEAS.on) { MEAS.b = ll; measPaint(); return; }       // ruler on: a tap moves the far pin
   const had = WM.sides.some(x => x.tap); wmTapClose();
   if (had || $('wmOpt').classList.contains('open') || $('wxMenu').classList.contains('open')) return;   // a tap away just closes things
+  const stn = WMP.obs && wmStationAt(s, ll);
+  if (stn) { wmStationCard(s, stn); return; }
   const cur = s.cur; if (!cur) return;
   const at = (key) => { if (!cur.g.meta.vars[key]) return NaN; return sampleAt(cur.g, wmField(cur.g, key, cur.P), ll.lat, ll.lng); };
   const v = sampleAt(cur.g, cur.arr, ll.lat, ll.lng), rows = [];
@@ -3945,13 +4213,14 @@ function wmReadout(s, ll) {
   const ps = cur.lay.contours ? v : at('ps'); if (ps === ps) rows.push([P, `${Math.round(ps)} hPa`]);
   const cfg = s.k ? WMP.b : WMP.a, m = MODELS.find(x => x.id === cfg.model);
   const src = cur.lay.grid === 'current' ? 'RTOFS' : cur.lay.marine ? 'Marine' : m.label;
-  const pt = s.map.latLngToContainerPoint(ll), left = pt.x > s.map.getSize().x - 230;
+  const pt = s.map.latLngToContainerPoint(ll), left = pt.x > s.map.getSize().x / 2;
   const html = `<div class="wm-tap${left ? ' left' : ''}"><svg class="xh" viewBox="0 0 26 26"><path d="M13 1v8M13 17v8M1 13h8M17 13h8" stroke="rgba(0,0,0,.35)" stroke-width="4" stroke-linecap="round"/><path d="M13 1v8M13 17v8M1 13h8M17 13h8" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`
     + `<div class="card glass"><div class="m">${esc(src)} · ${esc(cur.lay.label)}</div>${rows.map(([i, t]) => `<div class="r"><i>${i}</i>${t}</div>`).join('')}`
     + `<div class="ll">${wmDmm(ll.lat, true)}<br>${wmDmm(ll.lng, false)}</div>`
     + `<button class="x" onclick="event.stopPropagation();wmTapClose()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button></div></div>`;
   s.tap = L.marker(ll, { icon: L.divIcon({ className: 'wm-tap-icon', html, iconSize: [0, 0], iconAnchor: [0, 0] }), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(s.map);
   const el = s.tap.getElement(); if (el) { el.style.pointerEvents = 'none'; const x = el.querySelector('.x'); if (x) { x.style.pointerEvents = 'auto'; L.DomEvent.disableClickPropagation(x); } }
+  wmFitCard(s);
 }
 
 // ─── distance & bearing ruler ──────────────────────────────────
@@ -4115,7 +4384,9 @@ function wmOpenOptions(k) {
     <div class="wm-h">Resolution</div>
     <div class="wm-grid"><button class="wm-opt on" disabled style="opacity:1">${wmRes(cfg, lay)}</button></div>
     <div class="tg"><span>Isobars<small>Pressure lines over the colours</small></span>${sw(WMP.iso, 'WMP.iso=this.checked;wmSavePrefs();wmDrawAll(false)')}</div>
-    <div class="tg"><span>Animated flow<small>Moving streaks on wind, gust and currents</small></span>${sw(WMP.flow, 'WMP.flow=this.checked;wmSavePrefs();wmDrawAll(true)')}</div>
+    <div class="tg"><span>Observations<small>Buoys and airports: wind now, tap for detail</small></span>${sw(WMP.obs, 'WMP.obs=this.checked;wmSavePrefs();if(WMP.obs)wobLoad(true);wmDrawAll(false)')}</div>
+    <div class="tg"><span>Lightning<small>Strikes in the last hour or so</small></span>${sw(WMP.light, 'WMP.light=this.checked;wmSavePrefs();wmLightSet()')}</div>
+    <div class="tg"><span>Animated flow<small>Moving streaks on wind, gust, waves and currents</small></span>${sw(WMP.flow, 'WMP.flow=this.checked;wmSavePrefs();wmDrawAll(true)')}</div>
     <div class="wm-h">Display</div>
     <div class="tg" style="padding-top:0"><span>Colour strength</span><span id="wmOpVal">${Math.round(WMP.opacity * 100)}%</span></div>
     <input type="range" min="15" max="100" step="5" value="${Math.round(WMP.opacity * 100)}"
@@ -5940,7 +6211,7 @@ function pxOpenRoute(id) {
 }
 
 // ═══ NAV ═══════════════════════════════════════════════════════════
-const VIEW_NAMES = { anchor: 'Anchor', instruments: 'Instruments', alerts: 'Alerts', weather: 'Weather', dash: 'Dashboard', valid: 'Validation', maps: 'Weather maps', fronts: 'Fronts · day 0–7', passage: 'Passage', boat: 'Boat' };
+const VIEW_NAMES = { anchor: 'Anchor', instruments: 'Instruments', alerts: 'Alerts', weather: 'Weather', dash: 'Dashboard', valid: 'Validation', brief: 'Daily Briefing', graphs: 'Graphs', marine: 'Marine forecast', maps: 'Weather maps', fronts: 'Fronts · day 0–7', passage: 'Passage', boat: 'Boat' };
 let lastWx = 'weather';   // the Weather tab reopens whichever of table / maps / fronts / passage you left it on
 function safeAreas() {
   const pr = document.createElement('div');
@@ -5980,11 +6251,12 @@ function paintScreenDiag() {
 window.addEventListener('resize', () => { if ($('view-boat').classList.contains('active')) paintScreenDiag(); });
 function showView(v) {
   if (!VIEW_NAMES[v]) v = 'anchor';
-  const tab = (v === 'maps' || v === 'fronts' || v === 'passage' || v === 'dash' || v === 'valid') ? 'weather' : v;
+  const WXV = ['weather', 'maps', 'fronts', 'passage', 'dash', 'valid', 'brief', 'graphs', 'marine'];
+  const tab = WXV.includes(v) ? 'weather' : v;
   if (tab === 'weather') lastWx = v;
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'view-' + v));
   document.body.classList.toggle('full-map', v === 'maps');
-  document.body.classList.toggle('full-wx', v === 'weather' || v === 'dash' || v === 'valid');
+  document.body.classList.toggle('full-wx', ['weather', 'dash', 'valid', 'brief', 'graphs', 'marine'].includes(v));
   $('wxMenu').classList.remove('open');
   document.querySelectorAll('#wxMenu button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   document.querySelectorAll('.tab').forEach(e => e.classList.toggle('active', e.dataset.v === tab));
@@ -5993,6 +6265,9 @@ function showView(v) {
   if (v === 'anchor') setTimeout(() => map.invalidateSize(), 50);
   if (v === 'boat') { paintBoat(); loadFrameMode(); loadCam(); setTimeout(paintScreenDiag, 50); }
   if (v === 'valid') loadValid(false);
+  if (v === 'brief') loadBrief(false);
+  if (v === 'marine') loadMarine(false);
+  if (v === 'graphs') { loadForecast(false); setTimeout(paintGraphs, 30); }
   if (v === 'alerts') loadFcaState();
   else clearTimeout(CAM.timer);
   if (v === 'weather' || v === 'dash') { loadForecast(false); setTimeout(() => { fcPinSync(); if (v === 'dash' && FC) paintDash(); }, 30); }
