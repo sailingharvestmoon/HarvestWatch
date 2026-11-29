@@ -98,6 +98,7 @@ class PolarSync:
             return 0
 
     def _loop(self):
+        time.sleep(120)                       # let the logger settle after a start
         while True:
             self.want.wait(60)
             try:
@@ -107,8 +108,6 @@ class PolarSync:
 
     def _once(self):
         now = time.time()
-        if now - self.started < 120:          # let the logger settle after a start
-            return
         lt = time.localtime(now)
         day = time.strftime("%Y-%m-%d", lt)
         why = None
