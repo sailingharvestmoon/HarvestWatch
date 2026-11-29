@@ -249,7 +249,8 @@ async function getState(e) {
            station: parse(str(f.station), null), pressLog: parse(str(f.pressLog), []),
            place: parse(str(f.place), null), pressSrc: str(f.pressSrc),
            lastObs: num(f.lastObs) || 0, fcAlert: parse(str(f.fcAlert), {}),
-           lastStations: num(f.lastStations) || 0, lastMarine: num(f.lastMarine) || 0, briefDay: str(f.briefDay) };
+           lastStations: num(f.lastStations) || 0, lastMarine: num(f.lastMarine) || 0, briefDay: str(f.briefDay),
+           marineOk: !!(f.marineOk && f.marineOk.booleanValue) };
 }
 async function boatPosition(e) {
   try {
@@ -278,7 +279,7 @@ async function tick(e) {
   if (now - st.lastNow > NOW_EVERY_MIN * 60000) return jobNow(e, st);
   if (now - st.lastObs > OBS_EVERY_MIN * 60000) return jobObs(e, st);
   if (now - st.lastStations > STATIONS_EVERY_MIN * 60000) return jobStations(e, st);
-  if (now - st.lastMarine > MARINE_EVERY_MIN * 60000) return jobMarine(e, st);
+  if (now - st.lastMarine > (st.marineOk ? MARINE_EVERY_MIN : 20) * 60000) return jobMarine(e, st);
   if (new Date(now).getUTCMinutes() % 5 === 0) return briefPush(e, st);
   return { idle: true };
 }
@@ -1201,7 +1202,7 @@ async function jobMarine(e, st) {
   if (zones.length) await fsWrite(e, `weather/${e.VESSEL_ID}-marine`, { data: JSON.stringify({ at: now, lat, lon, zones }), updatedAt: now }, false);
   // Why, kept for checking; with nothing found, try again in 20 min rather than 3 h.
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { marineNote: `${new Date(now).toISOString()} ${zones.length ? zones.map(z => z.id).join(',') : 'none'} ${notes.join(' | ')}`.slice(0, 900),
-    lastMarine: zones.length ? now : now - (MARINE_EVERY_MIN - 20) * 60000 }, true);
+    lastMarine: now, marineOk: zones.length > 0 }, true);
   return { ok: zones.length > 0, zones: zones.map(z => `${z.id} ${z.name} (${z.periods.length} periods)`), notes };
 }
 // NHC's offshore zones near the Bahamas and the US East Coast, as a fallback
@@ -1243,9 +1244,13 @@ async function offshoreSection(e, id) {
 const median = a => { const v = a.filter(x => x !== null && x !== undefined && !Number.isNaN(x)).sort((p, q) => p - q); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 const cmp = d => d === null ? '' : COMPASS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
 function beaufort(kn) { return kn < 4 ? 'light airs' : kn < 7 ? 'light' : kn < 11 ? 'gentle' : kn < 17 ? 'moderate' : kn < 22 ? 'fresh' : kn < 28 ? 'strong' : kn < 34 ? 'near gale' : kn < 41 ? 'gale' : 'severe gale'; }
-function sky(codes, rain) {
+function sky(codes, rain, hours) {
   const c = codes.filter(x => x !== null);
-  if (c.some(x => x >= 95)) return 'thunderstorms likely';
+  // Thunder: "likely" when half the models agree in some hour, "a chance" when a few do.
+  const agree = (hours || []).some(h => { const k = h.codes.filter(x => x !== null); return k.length && k.filter(x => x >= 95).length >= Math.max(2, k.length / 2); });
+  const some = c.length && c.filter(x => x >= 95).length / c.length >= .08;
+  if (agree) return 'thunderstorms likely';
+  if (some) return rain >= .2 ? 'showers, a chance of thunderstorms' : 'a chance of thunderstorms';
   if (rain >= 1 && c.some(x => x >= 80 && x <= 82)) return 'showers';
   if (rain >= 1 && c.some(x => x >= 51)) return 'rain';
   if (rain >= .2) return 'a few showers';
@@ -1273,7 +1278,7 @@ function period(hs) {
   let x = 0, y = 0; hs.forEach(h => { if (h.wd !== null && h.ws !== null) { x += Math.sin(h.wd * Math.PI / 180) * h.ws; y += Math.cos(h.wd * Math.PI / 180) * h.ws; } });
   const rain = hs.reduce((a, h) => a + (h.pr || 0), 0), tp = hs.map(h => h.temp).filter(v => v !== null);
   return { lo: ws.length ? Math.round(Math.min(...ws)) : null, hi: ws.length ? Math.round(Math.max(...ws)) : null, gust: wg.length ? Math.round(Math.max(...wg)) : null,
-           dir: x || y ? cmp((Math.atan2(x, y) * 180 / Math.PI + 360) % 360) : '', rain, sky: sky(hs.flatMap(h => h.codes), rain),
+           dir: x || y ? cmp((Math.atan2(x, y) * 180 / Math.PI + 360) % 360) : '', rain, sky: sky(hs.flatMap(h => h.codes), rain, hs),
            tlo: tp.length ? Math.round(Math.min(...tp)) : null, thi: tp.length ? Math.round(Math.max(...tp)) : null };
 }
 function windTxt(p) {
@@ -1281,6 +1286,7 @@ function windTxt(p) {
   const r = p.lo === p.hi ? `${p.hi}` : `${p.lo}–${p.hi}`;
   return `${p.dir} ${r} kn (${beaufort(p.hi)})${p.gust !== null && p.gust >= p.hi + 4 ? `, gusts ${p.gust}` : ''}`;
 }
+const tRange = p => p.thi === null ? '' : p.tlo === p.thi ? `${p.thi}°F.` : `${p.tlo}–${p.thi}°F.`;
 async function writeBriefing(e, data) {
   const H = consensus(data), now = Date.now(), tz = data.tzName || 'UTC';
   const localDay = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: tz });
@@ -1294,10 +1300,10 @@ async function writeBriefing(e, data) {
   const td = byDay[today] || [];
   const dayHrs = td.filter(h => localHr(h.u) >= 6 && localHr(h.u) < 18), nightHrs = fut.filter(h => { const hr = localHr(h.u); return (localDay(h.u) === today && hr >= 18) || (localDay(h.u) === days[1] && hr < 6); });
   const pd = period(dayHrs), pn = period(nightHrs);
-  if (pd) S.push({ h: 'Today', t: `${windTxt(pd)}. ${pd.sky[0].toUpperCase() + pd.sky.slice(1)}${pd.rain >= .2 ? ` (${pd.rain.toFixed(1)} mm)` : ''}. ${pd.thi !== null ? `${pd.tlo}–${pd.thi}°F.` : ''}` });
+  if (pd) S.push({ h: 'Today', t: `${windTxt(pd)}. ${pd.sky[0].toUpperCase() + pd.sky.slice(1)}${pd.rain >= .2 ? ` (${pd.rain.toFixed(1)} mm)` : ''}. ${tRange(pd)}` });
   if (pn) S.push({ h: 'Tonight', t: `${windTxt(pn)}. ${pn.sky.replace('mostly sunny', 'clear')[0].toUpperCase() + pn.sky.replace('mostly sunny', 'clear').slice(1)}.` });
-  if (days[1]) { const p = period(byDay[days[1]].filter(h => localHr(h.u) >= 6 && localHr(h.u) < 21)); if (p) S.push({ h: `Tomorrow (${dayName(byDay[days[1]][0].u)})`, t: `${windTxt(p)}. ${p.sky[0].toUpperCase() + p.sky.slice(1)}${p.rain >= .2 ? ` (${p.rain.toFixed(1)} mm)` : ''}. ${p.thi !== null ? `${p.tlo}–${p.thi}°F.` : ''}` }); }
-  const out = days.slice(2, 6).map(d => { const p = period(byDay[d].filter(h => localHr(h.u) >= 6 && localHr(h.u) < 21)); return p ? `${dayName(byDay[d][0].u).slice(0, 3)}: ${windTxt(p)}${/thunder|rain|showers/.test(p.sky) ? `, ${p.sky}` : ''}` : ''; }).filter(Boolean);
+  if (days[1]) { const p = period(byDay[days[1]].filter(h => localHr(h.u) >= 6 && localHr(h.u) < 21)); if (p) S.push({ h: `Tomorrow (${dayName(byDay[days[1]][0].u)})`, t: `${windTxt(p)}. ${p.sky[0].toUpperCase() + p.sky.slice(1)}${p.rain >= .2 ? ` (${p.rain.toFixed(1)} mm)` : ''}. ${tRange(p)}` }); }
+  const out = days.slice(2, 6).map(d => { const p = period(byDay[d].filter(h => localHr(h.u) >= 6 && localHr(h.u) < 21)); return p ? `${dayName(byDay[d][0].u).slice(0, 3)}: ${windTxt(p)}${/thunder|rain|showers/.test(p.sky) ? `, ${p.sky.replace(', dry', '')}` : ''}` : ''; }).filter(Boolean);
   if (out.length) S.push({ h: 'Next days', t: out.join('. ') + '.' });
   // seas
   const w = data.marine;
@@ -1320,7 +1326,7 @@ async function writeBriefing(e, data) {
   // model agreement
   const n = Object.values(data.models).filter(r => r.ok).length;
   if (n > 1) {
-    const by = fut.slice(0, 120), split = by.find(h => h.spread >= Math.max(6, (h.ws || 0) * .5));
+    const by = fut.slice(0, 120), split = by.find(h => (h.ws || 0) >= 8 && h.spread >= Math.max(8, (h.ws || 0) * .6));
     if (!split) S.push({ h: 'Models', t: `The ${n} models agree well for the next 5 days (within a few knots).` });
     else {
       const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
