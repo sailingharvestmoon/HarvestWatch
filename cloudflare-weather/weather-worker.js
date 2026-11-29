@@ -1268,8 +1268,10 @@ async function offshoreSection(e, id, notes) {
 }
 
 // ═══ DAILY BRIEFING ════════════════════════════════════════════════
-// A short written forecast for the forecast spot, from all the models
-// together (their median), PredictWind's "Daily Briefing" made ours:
+// A short written forecast for the forecast spot, from the model picked on
+// the app's Dashboard (fcDash): by default the one that has been closest to
+// the boat's own wind lately ("best"), or a fixed model, or the average of
+// all if that's what's picked. PredictWind's "Daily Briefing" made ours:
 // today and tonight, tomorrow, the next days, seas, pressure, how well the
 // models agree, tides, and which model has been best here lately.
 // Written with every forecast to weather/<vessel>-briefing; pushed to ntfy
@@ -1277,11 +1279,13 @@ async function offshoreSection(e, id, notes) {
 const median = a => { const v = a.filter(x => x !== null && x !== undefined && !Number.isNaN(x)).sort((p, q) => p - q); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 const cmp = d => d === null ? '' : COMPASS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
 function beaufort(kn) { return kn < 4 ? 'light airs' : kn < 7 ? 'light' : kn < 11 ? 'gentle' : kn < 17 ? 'moderate' : kn < 22 ? 'fresh' : kn < 28 ? 'strong' : kn < 34 ? 'near gale' : kn < 41 ? 'gale' : 'severe gale'; }
-function sky(codes, rain, hours) {
+function sky(codes, rain, hours, single) {
   const c = codes.filter(x => x !== null);
-  // Thunder: "likely" when half the models agree in some hour, "a chance" when a few do.
-  const agree = (hours || []).some(h => { const k = h.codes.filter(x => x !== null); return k.length && k.filter(x => x >= 95).length >= Math.max(2, k.length / 2); });
-  const some = c.length && c.filter(x => x >= 95).length / c.length >= .08;
+  // Thunder. One model: "likely" with 2+ stormy hours, "a chance" with one.
+  // All models: "likely" when half agree in some hour, "a chance" when a few do.
+  const storm = (hours || []).filter(h => h.code !== null && h.code >= 95).length;
+  const agree = single ? storm >= 2 : (hours || []).some(h => { const k = h.codes.filter(x => x !== null); return k.length && k.filter(x => x >= 95).length >= Math.max(2, k.length / 2); });
+  const some = single ? storm >= 1 : c.length && c.filter(x => x >= 95).length / c.length >= .08;
   if (agree) return 'thunderstorms likely';
   if (some) return rain >= .2 ? 'showers, a chance of thunderstorms' : 'a chance of thunderstorms';
   if (rain >= 1 && c.some(x => x >= 80 && x <= 82)) return 'showers';
@@ -1292,26 +1296,31 @@ function sky(codes, rain, hours) {
   const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
   return { clear: 'mostly sunny', part: 'partly cloudy', cloud: 'mostly cloudy', fog: 'fog patches' }[top] + ', dry';
 }
-function consensus(data) {
-  const ok = Object.entries(data.models).filter(([, r]) => r.ok && r.h);
+// The hours as one model sees them (only), or as the median of all of them;
+// per and spread always compare every model, for the agreement line.
+function consensus(data, only) {
+  const all = Object.entries(data.models).filter(([, r]) => r.ok && r.h);
+  const ok = only ? all.filter(([id]) => id === only) : all;
   return data.time.map((t, i) => {
     const g = k => ok.map(([, r]) => r.h[k] ? r.h[k][i] : null);
+    const wsAll = all.map(([, r]) => r.h.wind_speed_10m[i]);
     let x = 0, y = 0;
     ok.forEach(([, r]) => { const d = r.h.wind_direction_10m[i], v = r.h.wind_speed_10m[i]; if (d !== null && v !== null) { x += Math.sin(d * Math.PI / 180) * Math.max(v, .1); y += Math.cos(d * Math.PI / 180) * Math.max(v, .1); } });
     const ws = g('wind_speed_10m');
     return { t, u: utcOf(t, data.off), ws: median(ws), wg: median(g('wind_gusts_10m')), wd: x || y ? (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 : null,
              pr: median(g('precipitation')), code: median(g('weather_code')), codes: g('weather_code'), temp: median(g('temperature_2m')), p: median(g('pressure_msl')),
-             spread: ws.filter(v => v !== null).length > 1 ? Math.max(...ws.filter(v => v !== null)) - Math.min(...ws.filter(v => v !== null)) : 0,
-             per: Object.fromEntries(ok.map(([id, r]) => [id, r.h.wind_speed_10m[i]])) };
+             spread: wsAll.filter(v => v !== null).length > 1 ? Math.max(...wsAll.filter(v => v !== null)) - Math.min(...wsAll.filter(v => v !== null)) : 0,
+             per: Object.fromEntries(all.map(([id, r]) => [id, r.h.wind_speed_10m[i]])) };
   });
 }
+let BRIEF_SINGLE = false;                 // set while writing a one-model briefing
 function period(hs) {
   if (!hs.length) return null;
   const ws = hs.map(h => h.ws).filter(v => v !== null), wg = hs.map(h => h.wg).filter(v => v !== null);
   let x = 0, y = 0; hs.forEach(h => { if (h.wd !== null && h.ws !== null) { x += Math.sin(h.wd * Math.PI / 180) * h.ws; y += Math.cos(h.wd * Math.PI / 180) * h.ws; } });
   const rain = hs.reduce((a, h) => a + (h.pr || 0), 0), tp = hs.map(h => h.temp).filter(v => v !== null);
   return { lo: ws.length ? Math.round(Math.min(...ws)) : null, hi: ws.length ? Math.round(Math.max(...ws)) : null, gust: wg.length ? Math.round(Math.max(...wg)) : null,
-           dir: x || y ? cmp((Math.atan2(x, y) * 180 / Math.PI + 360) % 360) : '', rain, sky: sky(hs.flatMap(h => h.codes), rain, hs),
+           dir: x || y ? cmp((Math.atan2(x, y) * 180 / Math.PI + 360) % 360) : '', rain, sky: sky(hs.flatMap(h => h.codes), rain, hs, BRIEF_SINGLE),
            tlo: tp.length ? Math.round(Math.min(...tp)) : null, thi: tp.length ? Math.round(Math.max(...tp)) : null };
 }
 function windTxt(p) {
@@ -1321,7 +1330,22 @@ function windTxt(p) {
 }
 const tRange = p => p.thi === null ? '' : p.tlo === p.thi ? `${p.thi}°F.` : `${p.tlo}–${p.thi}°F.`;
 async function writeBriefing(e, data) {
-  const H = consensus(data), now = Date.now(), tz = data.tzName || 'UTC';
+  // Which model: the Dashboard's choice (fcDash) - "best" (default), "avg", or a model id.
+  const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
+  const okIds = Object.entries(data.models).filter(([, r]) => r.ok && r.h).map(([id]) => id);
+  let pick = 'best';
+  try { const c = await fsGet(e, `alarms/${e.VESSEL_ID}`, ['fcDash']); pick = str(c && c.fcDash) || 'best'; } catch (err) {}
+  let only = null, label = '';
+  if (pick === 'avg') { label = `average of ${okIds.length} models`; }
+  else {
+    let best = null; try { best = await bestModel(e, true); } catch (err) {}
+    if (pick !== 'best' && okIds.includes(pick)) { only = pick; label = names[pick] || pick; }
+    else if (best && okIds.includes(best)) { only = best; label = `${names[best] || best}, best here lately`; }
+    else { only = okIds.includes('ecmwf') ? 'ecmwf' : okIds[0]; label = names[only] || only; }
+    if (pick !== 'best' && !okIds.includes(pick)) label += ` (${names[pick] || pick} not available)`;
+  }
+  BRIEF_SINGLE = !!only;
+  const H = consensus(data, only), now = Date.now(), tz = data.tzName || 'UTC';
   const localDay = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: tz });
   const localHr = ms => +new Date(ms).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' });
   const dayName = ms => new Date(ms).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long' });
@@ -1359,12 +1383,12 @@ async function writeBriefing(e, data) {
   // model agreement
   const n = Object.values(data.models).filter(r => r.ok).length;
   if (n > 1) {
-    const by = fut.slice(0, 120), split = by.find(h => (h.ws || 0) >= 8 && h.spread >= Math.max(8, (h.ws || 0) * .6));
-    if (!split) S.push({ h: 'Models', t: `The ${n} models agree well for the next 5 days (within a few knots).` });
+    const mid = h => median(Object.values(h.per)) || 0;
+    const by = fut.slice(0, 120), split = by.find(h => mid(h) >= 8 && h.spread >= Math.max(8, mid(h) * .6));
+    if (!split) S.push({ h: 'Other models', t: `All ${n} models agree well for the next 5 days (within a few knots).` });
     else {
-      const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
       const who = Object.entries(split.per).filter(([, v]) => v !== null).sort((a, b) => b[1] - a[1]).map(([id, v]) => `${names[id] || id} ${Math.round(v)}`).join(', ');
-      S.push({ h: 'Models', t: `${split.u - now < 24 * HOUR ? 'They differ already' : `Agree until ${dayName(split.u)}, then differ`}: ${who} kn on ${dayName(split.u)} ${new Date(split.u).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric' })}. Check the Graphs.` });
+      S.push({ h: 'Other models', t: `${split.u - now < 24 * HOUR ? 'They differ already' : `They agree until ${dayName(split.u)}, then differ`}: ${who} kn on ${dayName(split.u)} ${new Date(split.u).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric' })}. Check the Graphs.` });
     }
   }
   // tides, sun, best model here
@@ -1375,14 +1399,16 @@ async function writeBriefing(e, data) {
     if (str(wx.sunrise)) S.push({ h: 'Sun', t: `Rises ${str(wx.sunrise)}, sets ${str(wx.sunset)}.` });
   } catch (err) {}
   try { const b = await bestModel(e); if (b) S.push({ h: 'Best here lately', t: b }); } catch (err) {}
+  BRIEF_SINGLE = false;
   const place = data.place || 'the boat';
   const title = `${new Date(now).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'short', day: 'numeric' })} · ${place}`;
+  S.unshift({ h: 'Model', t: label[0].toUpperCase() + label.slice(1) + '.' });
   const text = S.map(x => `${x.h}: ${x.t}`).join('\n');
-  await fsWrite(e, `weather/${e.VESSEL_ID}-briefing`, { data: JSON.stringify({ at: now, title, place, sections: S }), text, updatedAt: now }, false);
+  await fsWrite(e, `weather/${e.VESSEL_ID}-briefing`, { data: JSON.stringify({ at: now, title, place, model: only || 'avg', label, sections: S }), text, updatedAt: now }, false);
   return { sections: S.length };
 }
 // The model closest to the boat's own wind over the last 3 days (as Validation scores it).
-async function bestModel(e) {
+async function bestModel(e, idOnly) {
   const [o, f] = await Promise.all([fsGet(e, `weather/${e.VESSEL_ID}-obs`), fsGet(e, `weather/${e.VESSEL_ID}-fchist`)]);
   const O = parse(str(o && o.data), {}).h || {}, F = parse(str(f && f.data), {}).h0 || {}, from = Date.now() - 72 * HOUR, k10 = Math.pow(10 / (56 * .3048), .11);
   const sc = {};
@@ -1392,7 +1418,8 @@ async function bestModel(e) {
     for (const [id, v] of Object.entries(F[k].m || {})) { if (v[0] === null) continue; (sc[id] = sc[id] || [0, 0])[0] += Math.abs(v[0] - ws); sc[id][1]++; }
   }
   const r = Object.entries(sc).filter(([, v]) => v[1] >= 6).map(([id, v]) => [id, v[0] / v[1]]).sort((a, b) => a[1] - b[1]);
-  if (!r.length) return '';
+  if (!r.length) return idOnly ? null : '';
+  if (idOnly) return r[0][0];
   const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
   return `${names[r[0][0]] || r[0][0]}, within ${r[0][1].toFixed(1)} kn of the boat's wind on average over the last 3 days${r[1] ? ` (next ${names[r[1][0]] || r[1][0]}, ${r[1][1].toFixed(1)} kn)` : ''}.`;
 }

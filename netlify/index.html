@@ -357,6 +357,11 @@ table.fc td.td em { position:absolute; left:2px; top:2px; font-size:max(8px, cal
 .va-err small { font-size:12px; font-weight:600; color:var(--muted); margin-left:2px; }
 #vaLead button { font-size:12.5px; }
 #vaGraph .dash-key { flex-wrap:wrap; row-gap:4px; }
+/* Anchorage exposure (Dashboard) */
+.anch { display:flex; gap:12px; align-items:center; } .anch-rose { flex:none; }
+.anch-t b { display:block; font-size:14.5px; line-height:1.35; } .anch-t p { font-size:14px; margin-top:6px; line-height:1.4; }
+.anch-strip { display:flex; height:10px; border-radius:5px; overflow:hidden; margin-top:12px; } .anch-strip i { flex:1; }
+.anch-key { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:3px; }
 /* Daily briefing, marine forecast, graphs */
 .br-head { margin:6px 4px 12px; } .br-head h2 { font-size:20px; margin-bottom:2px; }
 .br-row .txt b { color:var(--accent); font-size:13px; text-transform:uppercase; letter-spacing:.04em; }
@@ -873,6 +878,8 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
       <div class="card pad" id="wxNow"></div>
       <div class="dash-head"><div class="section-title">Forecast</div><select class="dash-pick" id="dashPick" onchange="pickDash(this.value)" aria-label="Model used for the forecast summary"></select></div>
       <div class="card pad" id="dashToday"></div>
+      <div class="section-title" id="anchTitle">Anchorage</div>
+      <div class="card pad" id="dashAnch"></div>
       <div class="section-title">Next 48 hours</div>
       <div class="card dash-graph" id="dashGraph"></div>
       <div class="section-title">7 days</div>
@@ -2363,7 +2370,7 @@ const MODELS = [
   { id: 'aifs', ltr: 'A',  label: 'AIFS',  bg: '#e886ef', fg: '#fff', api: ['ecmwf_aifs025_single', 'ecmwf_aifs025'], info: 'ECMWF AIFS — the European Centre\'s AI model · 25 km · global' }
 ];
 const FC_VARS = ['weather_code', 'is_day', 'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'precipitation', 'cape', 'cloud_cover', 'temperature_2m', 'pressure_msl'];
-const FCU = { primary: 'ecmwf', days: 3, open: { wind: true }, dash: 'ecmwf', zoom: 1, hide: [] };   // zoom isn't saved: it resets when the app reloads
+const FCU = { primary: 'ecmwf', days: 3, open: { wind: true }, dash: 'best', zoom: 1, hide: [] };   // zoom isn't saved: it resets when the app reloads
 function saveFcu() {
   writeAlarms({ fcPrimary: fS(FCU.primary), fcDays: fI(FCU.days), fcHide: fS(FCU.hide.join(',')),
     fcOpen: fS(Object.keys(FCU.open).filter(k => FCU.open[k]).join(',')) });
@@ -2924,8 +2931,22 @@ async function loadValid(force) {
   const get = async k => { try { const r = await fetch(`${FSB}/weather/${VESSEL}-${k}`, { cache: 'no-store' }); if (!r.ok) return null; return JSON.parse(str(((await r.json()).fields || {}).data) || 'null'); } catch (e) { return null; } };
   const [o, f] = await Promise.all([get('obs'), get('fchist')]);
   VA.obs = o; VA.fc = f; VA.at = Date.now(); paintValid();
+  if (FC && $('view-dash').classList.contains('active')) paintDash();
 }
 function vaSet(k, v) { VA[k] = v; paintValid(); }
+// The model closest to the boat's wind over the last 3 days (as forecast at the
+// time, 6+ hours to compare) - the Dashboard's and the Daily Briefing's default.
+function vaBestId() {
+  if (!VA.obs || !VA.fc) return null;
+  const O = VA.obs.h || {}, F = VA.fc.h0 || {}, from = Date.now() - 72 * 3600000, sc = {};
+  for (const k of Object.keys(O)) {
+    const b = O[k]; if (+k < from || b[0] < 3 || !F[k]) continue;
+    const ws = b[1] / b[0] * ANEMO_TO_10M;
+    for (const [id, v] of Object.entries(F[k].m || {})) { if (v[0] === null) continue; (sc[id] = sc[id] || [0, 0])[0] += Math.abs(v[0] - ws); sc[id][1]++; }
+  }
+  const r = Object.entries(sc).filter(([, v]) => v[1] >= 6).sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1]);
+  return r.length ? r[0][0] : null;
+}
 function vaHours() {
   const now = Date.now(), from = now - VA.win * 3600000, O = (VA.obs && VA.obs.h) || {}, F = (VA.fc && VA.fc[VA.lead]) || {}, out = [];
   for (const k of Object.keys(O)) {
@@ -3000,8 +3021,9 @@ function dashSeries() {
   if (!ok.length) return null;
   const n = FC.time.length, col = (h, k) => h[k] || new Array(n).fill(null);
   if (FCU.dash !== 'avg') {
-    const m = ok.find(x => x.id === FCU.dash) || ok[0], h = FC.models[m.id].h;
-    return { id: m.id, label: m.label, missing: m.id !== FCU.dash, ws: col(h, 'wind_speed_10m'), wg: col(h, 'wind_gusts_10m'),
+    const want = FCU.dash === 'best' ? (vaBestId() || 'ecmwf') : FCU.dash;
+    const m = ok.find(x => x.id === want) || ok.find(x => x.id === 'ecmwf') || ok[0], h = FC.models[m.id].h;
+    return { id: m.id, label: FCU.dash === 'best' ? `${m.label}, best here lately` : m.label, missing: FCU.dash !== 'best' && m.id !== FCU.dash, ws: col(h, 'wind_speed_10m'), wg: col(h, 'wind_gusts_10m'),
              wd: col(h, 'wind_direction_10m'), pr: col(h, 'precipitation'), code: col(h, 'weather_code'), day: col(h, 'is_day'),
              temp: col(h, 'temperature_2m'), press: col(h, 'pressure_msl') };
   }
@@ -3133,7 +3155,9 @@ function dashTides() {
 function paintDash() {
   const pick = $('dashPick'), today0 = $('dashToday'); if (!pick || !today0) return;
   const g = $('dashGraph'), days = $('dashDays');
-  const opts = MODELS.map(m => { const r = FC && FC.models[m.id], off = FC && (!r || !r.ok);
+  const best = vaBestId();
+  const opts = `<option value="best">Best here lately${best ? ` (${(MODELS.find(m => m.id === best) || {}).label})` : ''}</option>`
+    + MODELS.map(m => { const r = FC && FC.models[m.id], off = FC && (!r || !r.ok);
     return `<option value="${m.id}"${off ? ' disabled' : ''}>${m.label}${off ? ' (not here)' : ''}</option>`; }).join('')
     + '<option value="avg">Average of all</option>';
   if (pick.dataset.opts !== opts) { pick.innerHTML = opts; pick.dataset.opts = opts; }
@@ -3162,6 +3186,7 @@ function paintDash() {
       + `<div class="dash-sub">${[dashWaves(x), dashRain(x.rain), temp].filter(Boolean).join('<br>')}</div></div>`;
   }).join('') + '</div>' + dashTides();
   today0.innerHTML = html;
+  paintAnch(S, next48);
 
   g.innerHTML = dashGraph(S, next48, today, g.clientWidth);
 
@@ -3181,6 +3206,85 @@ function paintDash() {
       + `<div class="ico">${wxEmoji(x.code, 1)}</div><div class="dash-track">${bar}${gust}</div><div class="rng">${rng}</div><div class="det">${det}</div></div>`;
   }).join('') + `<div class="dash-day" style="display:block;padding:8px 14px;"><span class="note">${esc(S.label)} · bar shows each day's wind range, the tick its strongest gust.</span></div>`;
 }
+// ─── Anchorage exposure ────────────────────────────────────────────
+// How much open water lies upwind of the anchorage in every direction (from
+// NOAA's depths, 1-mile squares: land or drying ground stops it), and the
+// chop the forecast wind would raise across it over the next 48 hours.
+// Chop: fetch-limited Hs = 0.0016 U sqrt(F/g), no more than a fully built
+// sea (0.0214 U^2) nor 0.45 x the mean depth along the way. A rough guide.
+const ANCH = { key: '', rose: null, p: null };
+async function anchRose(lat, lon) {
+  const key = lat.toFixed(3) + ',' + lon.toFixed(3);
+  if (ANCH.key === key) return ANCH.rose;
+  const idx = await loadPreIndex(), info = idx && idx.depth; if (!info) return null;
+  const img = await pxDepthImg(info); if (!img) return null;
+  const R = 36, N = 2 * R + 1, px = Math.floor((lon - info.bbox[1]) * 60), py = Math.floor((lat - info.bbox[0]) * 60);
+  const c = document.createElement('canvas'); c.width = N; c.height = N;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, -(px - R), -(py - R));
+  const d = x.getImageData(0, 0, N, N).data, at = (cx, cy) => cx < 0 || cy < 0 || cx >= N || cy >= N ? 255 : d[(cy * N + cx) * 4];
+  const rose = [];
+  for (let a = 0; a < 360; a += 10) {
+    const r = a * Math.PI / 180; let nm = 30, sum = 0, n = 0;
+    for (let dist = .25; dist <= 30; dist += .25) {
+      const la = lat + dist / 60 * Math.cos(r), lo = lon + dist / 60 * Math.sin(r) / Math.cos(lat * Math.PI / 180);
+      const cx = Math.floor((lo - info.bbox[1]) * 60) - (px - R), cy = Math.floor((la - info.bbox[0]) * 60) - (py - R);
+      if (cx === R && cy === R) continue;                          // the anchorage's own square
+      const v = at(cx, cy);
+      if (v <= 1) { nm = dist; break; }
+      sum += v >= 255 ? 300 : v; n++;
+    }
+    rose.push({ a, nm, depth: n ? sum / n : 300 });
+  }
+  ANCH.key = key; ANCH.rose = rose;
+  return rose;
+}
+function anchChop(rose, wd, ws) {
+  if (!rose || wd === null || ws === null || ws === undefined) return null;
+  const f = rose[Math.round(((wd % 360) + 360) % 360 / 10) % 36], U = ws * .5144, F = f.nm * 1852;
+  const hs = Math.min(.0016 * U * Math.sqrt(F / 9.81), .0214 * U * U, .45 * f.depth * .3048) * 3.28084;
+  return { ft: hs, nm: f.nm };
+}
+const anchCol = ft => ft < 1 ? '#55c27a' : ft < 2 ? '#c9d44a' : ft < 3 ? '#f2a43a' : '#e5533d';
+function anchSectors(rose, test) {
+  const on = rose.map(test), out = [];
+  if (on.every(Boolean)) return [{ from: 0, to: 350, max: Math.max(...rose.map(r => r.nm)) }];
+  let k0 = on.findIndex(v => !v);
+  for (let k = 1; k <= 36; k++) {
+    const i = (k0 + k) % 36;
+    if (on[i] && !on[(i + 35) % 36]) out.push({ from: rose[i].a, to: rose[i].a, max: rose[i].nm });
+    else if (on[i]) { const s = out[out.length - 1]; s.to = rose[i].a; s.max = Math.max(s.max, rose[i].nm); }
+  }
+  return out.sort((a, b) => b.max - a.max);
+}
+async function paintAnch(S, idx) {
+  const el = $('dashAnch'); if (!el) return;
+  const a = S_anchorPos(), pos = a || fcPosition();
+  $('anchTitle').textContent = a ? 'Anchorage · at the anchor' : 'Anchorage · at the boat';
+  const rose = await anchRose(pos.lat, pos.lon).catch(() => null);
+  if (!rose) { el.innerHTML = '<p class="note">Needs the depth map from the weather maps - not loaded yet.</p>'; return; }
+  const hrs = idx.map(i => ({ i, t: FC.time[i], c: anchChop(rose, S.wd[i], S.ws[i]) })).filter(h => h.c);
+  const sect = (s0) => { const span = ((s0.to - s0.from) + 360) % 360; if (!span) return compass(s0.from); if (span <= 90) return `${compass(s0.from)}–${compass(s0.to)}`; return `${compass(s0.from)} through ${compass((s0.from + span / 2) % 360)} to ${compass(s0.to)}`; };
+  const open = anchSectors(rose, r => r.nm >= 5).slice(0, 2), shel = anchSectors(rose, r => r.nm < 1.5).slice(0, 2);
+  let txt = open.length ? `Open to the ${open.map(o => `${sect(o)} (${o.max >= 30 ? '30+' : Math.round(o.max)} nm)`).join(' and ')}` : 'Sheltered all round';
+  if (open.length && shel.length) txt += `; sheltered from the ${shel.map(sect).join(' and ')}`;
+  txt += '.';
+  let worst = null; hrs.forEach(h => { if (!worst || h.c.ft > worst.c.ft) worst = h; });
+  const today = dashLocalNow().slice(0, 10);
+  const verdict = !worst ? '' : worst.c.ft < 1 ? 'Comfortable for the next 48 hours: chop under a foot.'
+    : `Roughest ${dashWhen(worst.t, today)}: ${compass(S.wd[worst.i])} ${Math.round(S.ws[worst.i])} kn across ${worst.c.nm >= 30 ? '30+' : worst.c.nm < 1 ? 'under 1' : Math.round(worst.c.nm)} nm of water, chop about ${worst.c.ft < 3 ? (Math.round(worst.c.ft * 2) / 2).toFixed(1) : worst.c.ft.toFixed(0)} ft.`;
+  // rose: open water by direction; dots where the next 48 h's wind comes from
+  const C = 60, Rr = 52, pt = (deg, nm) => { const r = Math.sqrt(Math.min(nm, 30) / 30) * Rr, q = deg * Math.PI / 180; return [C + r * Math.sin(q), C - r * Math.cos(q)]; };
+  const poly = rose.map(r => pt(r.a, r.nm).map(v => v.toFixed(1)).join(',')).join(' ');
+  const dots = hrs.filter((_, k) => k % 3 === 0).map(h => { const [x, y] = pt(S.wd[h.i], 30); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="${anchCol(h.c.ft)}" stroke="var(--surface)" stroke-width="1"/>`; }).join('');
+  const svg = `<svg viewBox="0 0 120 120" width="120" height="120" class="anch-rose"><circle cx="${C}" cy="${C}" r="${Rr}" fill="none" stroke="var(--line)"/><circle cx="${C}" cy="${C}" r="${(Math.sqrt(5 / 30) * Rr).toFixed(1)}" fill="none" stroke="var(--line)" stroke-dasharray="2 3"/>`
+    + `<polygon points="${poly}" fill="color-mix(in srgb, #3a92ec 30%, transparent)" stroke="#3a92ec" stroke-width="1.2"/>${dots}`
+    + `<text x="${C}" y="9" text-anchor="middle" font-size="9" font-weight="700" fill="var(--muted)">N</text><circle cx="${C}" cy="${C}" r="2.5" fill="var(--ink)"/></svg>`;
+  const strip = hrs.map(h => `<i style="background:${anchCol(h.c.ft)}" title="${esc(dashWhen(h.t, today))}: ${h.c.ft.toFixed(1)} ft"></i>`).join('');
+  el.innerHTML = `<div class="anch">${svg}<div class="anch-t"><b>${esc(txt)}</b><p>${esc(verdict)}</p></div></div>`
+    + `<div class="anch-strip">${strip}</div><div class="anch-key"><span>Now</span><span>+24 h</span><span>+48 h</span></div>`
+    + `<p class="note" style="margin-top:6px">Blue: open water by direction (rings at 5 and 30 nm); dots: where the wind will come from, coloured by the chop it raises here — green calm, yellow light, orange choppy, red rough. Wind from ${esc(S.label)}; NOAA depths in 1-mile squares, so small cays and harbours are only roughly seen.</p>`;
+}
+function S_anchorPos() { return S.anchor && S.anchor.lat !== undefined ? { lat: S.anchor.lat, lon: S.anchor.lon } : null; }
 // Wind (coloured by strength) and gusts (dashed) for the next 48 hours, with
 // night shaded and arrows showing which way the wind is blowing.
 function dashGraph(S, idx, today, w) {
@@ -6272,6 +6376,7 @@ function showView(v) {
   if (v === 'alerts') loadFcaState();
   else clearTimeout(CAM.timer);
   if (v === 'weather' || v === 'dash') { loadForecast(false); setTimeout(() => { fcPinSync(); if (v === 'dash' && FC) paintDash(); }, 30); }
+  if (v === 'dash' || v === 'brief') loadValid(false);
   if (v === 'maps') openMaps();
   else if (WM.playing) wmTogglePlay();
   if (v === 'fronts') openFronts();
