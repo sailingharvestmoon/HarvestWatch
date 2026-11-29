@@ -2157,7 +2157,8 @@ async function loadFcaState() {
     const r = await fetch(`${FSB}/weather/${VESSEL}-wxstate?mask.fieldPaths=fcAlertLast&mask.fieldPaths=fcAlertErr`, { cache: 'no-store' });
     if (!r.ok) return;
     const f = (await r.json()).fields || {}, last = str(f.fcAlertLast);
-    FCA.err = str(f.fcAlertErr);
+    const er = str(f.fcAlertErr), m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/.exec(er);
+    FCA.err = m ? `${m[2]} (${ago(Date.parse(m[1]))})` : er;
     FCA.last = last ? `${ago(Date.parse(last.slice(0, 24)))} — ${last.slice(25)}` : '';
     paintAlerts();
   } catch (e) {}

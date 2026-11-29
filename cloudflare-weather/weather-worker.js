@@ -677,7 +677,7 @@ async function forecastWarnings(e, st, data) {
   }
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { fcAlert: JSON.stringify(next),
     fcAlertLast: sent.length ? `${new Date(now).toISOString()} ${sent.join('; ')}` : undefined,
-    fcAlertErr: errs.length ? errs[0] : (sent.length ? 'none' : undefined) }, true);
+    fcAlertErr: errs.length ? `${new Date(now).toISOString()} ${errs[0]}` : (sent.length ? 'none' : undefined) }, true);
   return { found: Object.keys(found), sent, errors: errs };
 }
 async function sendNtfy(e, title, message, priority, tags) {
@@ -1189,9 +1189,30 @@ async function jobMarine(e, st) {
       if (z.periods.length) zones.push(z);
     }
   }
+  // No zone found by the API: the offshore zones by position (NHC's, from the OFF text itself).
+  if (!zones.length) {
+    for (const [id, name, box] of OFF_ZONES) {
+      if (lat < box[0] || lat > box[2] || lon < box[1] || lon > box[3]) continue;
+      try { const o = await offshoreSection(e, id); if (o.periods.length) zones.push({ id, name, type: 'offshore', periods: o.periods, updated: o.updated || '' }); else notes.push(`${id}: not in the OFF text`); }
+      catch (err) { notes.push(`${id} OFF text: ${String(err.message || err).slice(0, 60)}`); }
+      if (zones.length) break;
+    }
+  }
   if (zones.length) await fsWrite(e, `weather/${e.VESSEL_ID}-marine`, { data: JSON.stringify({ at: now, lat, lon, zones }), updatedAt: now }, false);
+  // Why, kept for checking; with nothing found, try again in 20 min rather than 3 h.
+  await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { marineNote: `${new Date(now).toISOString()} ${zones.length ? zones.map(z => z.id).join(',') : 'none'} ${notes.join(' | ')}`.slice(0, 900),
+    lastMarine: zones.length ? now : now - (MARINE_EVERY_MIN - 20) * 60000 }, true);
   return { ok: zones.length > 0, zones: zones.map(z => `${z.id} ${z.name} (${z.periods.length} periods)`), notes };
 }
+// NHC's offshore zones near the Bahamas and the US East Coast, as a fallback
+// when the NWS API's zone lookup finds nothing: [id, name, [S, W, N, E]].
+const OFF_ZONES = [
+  ['AMZ117', 'Bahamas including Cay Sal Bank', [20.5, -80.5, 27.4, -72.5]],
+  ['AMZ113', 'Atlantic from 27N to 29N W of 77W', [27, -80.5, 29, -77]],
+  ['AMZ111', 'Atlantic from 29N to 31N W of 77W', [29, -81.5, 31, -77]],
+  ['AMZ115', 'Atlantic from 27N to 31N between 70W and 77W', [27, -77, 31, -70]],
+  ['AMZ119', 'Atlantic from 22N to 27N E of Bahamas to 70W', [22, -76, 27, -70]]
+];
 async function offshoreSection(e, id) {
   const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/ld+json' };
   for (const loc of ['NT3', 'NT4', 'NT2', 'NT1', 'PZ5', 'PZ6']) {
