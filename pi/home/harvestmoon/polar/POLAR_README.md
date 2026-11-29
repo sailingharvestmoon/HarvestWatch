@@ -99,6 +99,24 @@ python3 polar_build.py --min-samples 5        # looser, while data is thin
 
 ---
 
+## Built by itself, and the logbook
+
+The logger now does Step 3 on its own (`polar_sync.py`): after every trip with
+half an hour or more of sailing, and once a day after 04:00 when there are new
+logs. It uses the 70th percentile (honest for planning), writes
+`polar_auto.pol` and `polar.json` here, and uploads the JSON to Firestore
+(`polars/harvest-moon`). The app's passage router uses it in place of the
+design estimate once a few cells are measured. Your own manual builds
+(`harvest_moon_measured.pol`) are left alone. `polar_build.log` shows what the
+last automatic build printed.
+
+The same program keeps the logbook (`logbook.py`): every trip's start and end,
+distance, sailing and motoring time, top speed, top wind and gust, and the
+track, in `~/logbook` and in the app (Boat tab, Logbook). A trip starts when
+you leave anchor (button) or simply move off 300 m; it ends on Anchored, after
+30 minutes within 150 m of one spot (ending when you got there), or when the
+Vesper has been off for 2 hours.
+
 ## Reading the output
 
 **Coverage map.** Steady segments per cell; dots are cells you haven't sailed.

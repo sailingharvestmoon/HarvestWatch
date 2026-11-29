@@ -18,10 +18,14 @@ tack, she isn't; the masthead unit is rotated.
     python3 polar_build.py
     python3 polar_build.py --since 2026-11-08      # just the passage
     python3 polar_build.py --percentile 70         # honest passage-planning
+    python3 polar_build.py --json polar.json       # also a JSON copy (the logger
+                                                   # uploads it for the app's router)
 """
 
 import argparse
 import csv
+import json
+import time
 import glob
 import math
 import os
@@ -360,6 +364,15 @@ def best_vmg(table):
             tws, up[0], up[1], dn[0], dn[1]))
 
 
+def write_json(path, obj):
+    """Atomic JSON write (the logger may be uploading the last copy)."""
+    obj = dict(obj, at=int(time.time() * 1000))
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(obj, fh)
+    os.replace(tmp, path)
+
+
 def main():
     p = argparse.ArgumentParser(description="Build a polar from logged data")
     p.add_argument("--log-dir", default="~/polar_logs")
@@ -379,16 +392,21 @@ def main():
                    help="range of masthead offsets to search, degrees")
     p.add_argument("--apply-offset", action="store_true",
                    help="rebuild using the solved offset instead of just reporting it")
+    p.add_argument("--json", help="also write the table as JSON here (for the app)")
     args = p.parse_args()
 
     paths, rows = load(args.log_dir, args.since, args.until)
     if not paths:
         print("No logs in {}. Nothing to build.".format(args.log_dir))
+        if args.json:
+            write_json(args.json, {"hours": 0, "status": "No sailing logged yet."})
         return 1
     print("{} files, {} sailing rows ({:.1f} hours under sail).".format(
         len(paths), len(rows), len(rows) / 3600.0))
     if len(rows) < args.window * 2:
         print("Too little data to analyse yet.")
+        if args.json:
+            write_json(args.json, {"hours": round(len(rows) / 3600.0, 1), "status": "Too little sailing logged yet."})
         return 1
 
     gates = {"twa": args.gate_twa, "tws": args.gate_tws,
@@ -398,6 +416,9 @@ def main():
         len(segs), args.window, 100.0 * len(segs) * args.window / max(len(rows), 1)))
     if not segs:
         print("Nothing steady. Loosen with --window 40, or check the data.")
+        if args.json:
+            write_json(args.json, {"hours": round(len(rows) / 3600.0, 1), "segments": 0,
+                                   "status": "No steady sailing found yet."})
         return 1
 
     solved = tack_check(segs, args.offset_search)
@@ -424,6 +445,17 @@ def main():
     print_table(table)
     best_vmg(table)
     write_pol(table, args.out)
+    if args.json:
+        out = {"hours": round(len(rows) / 3600.0, 1), "status": "ok",
+               "segments": len(segs), "measured": measured, "cells": len(TWS_BINS) * len(TWA_BINS),
+               "ratio": round(ratio, 3) if ratio else None, "offset": solved, "percentile": args.percentile,
+               "tws": TWS_BINS, "twa": TWA_BINS,
+               # rows by TWS, columns by TWA - as the app's PX_POLAR
+               "v": [[round(table[w][a][0], 2) for a in TWA_BINS] for w in TWS_BINS],
+               "src": [[table[w][a][1] for a in TWA_BINS] for w in TWS_BINS],
+               "n": [[len(cells.get((w, a), [])) for a in TWA_BINS] for w in TWS_BINS],
+               "first": os.path.basename(paths[0])[6:16], "last": os.path.basename(paths[-1])[6:16]}
+        write_json(args.json, out)
     print("\nWrote {} ({}/{} cells measured, {:.0f}th percentile).".format(
         args.out, measured, len(TWS_BINS) * len(TWA_BINS),
         args.percentile))

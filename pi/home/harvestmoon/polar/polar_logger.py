@@ -17,6 +17,9 @@ Three things to know before running it:
   * It also keeps the TRIP distance shown on the e-ink dashboard (see Trip
     below), because this is the one program that hears the Vesper all the
     time and already follows the boat state.
+  * For the same reason it keeps the LOGBOOK (logbook.py: every trip, its
+    track and figures, sent to the app) and rebuilds the learned polar after
+    each trip and once a day (polar_sync.py), which the app's router uses.
 
 Usage:
     python3 polar_logger.py --probe          # what's on the wire?
@@ -638,6 +641,16 @@ def true_wind(awa, aws, stw):
     return norm180(twa), tws
 
 
+def state_now(st):
+    """The frame's state, with Sailing turned to Motoring when the engine's on."""
+    rpm = st.get("rpm")
+    state = boat_state()
+    if state == "sailing" and (
+            (rpm is not None and rpm > MOTORING_RPM) or os.path.exists(MOTORING_FLAG)):
+        state = "motoring"
+    return state
+
+
 def sample(st, stamp=None):
     """One row of state, or None if the essentials are missing."""
     awa_raw = st.get("awa_raw")
@@ -653,10 +666,7 @@ def sample(st, stamp=None):
         hdg = mag                              # variation not applied; noted in README
     twd = norm360(hdg + twa) if hdg is not None else None
     rpm = st.get("rpm")
-    state = boat_state()
-    if state == "sailing" and (
-            (rpm is not None and rpm > MOTORING_RPM) or os.path.exists(MOTORING_FLAG)):
-        state = "motoring"
+    state = state_now(st)
 
     def r(x, n=2):
         return None if x is None else round(x, n)
@@ -758,6 +768,15 @@ def run_logger(stream, args):
     base = datetime.now(timezone.utc)
     trip = None if args.simulate else Trip()     # fake data mustn't touch the real trip
     trip_err = [False]
+    book = None                                  # the logbook and the learned polar
+    if not args.simulate:
+        try:
+            from polar_sync import PolarSync
+            from logbook import Logbook
+            sync = PolarSync(log_dir)
+            book = Logbook(on_trip_end=sync.trip_ended)
+        except Exception as exc:                 # never stops the polar log
+            print("[logbook] not started: {!r}".format(exc), file=sys.stderr)
 
     print("Logging to {} (Ctrl-C to stop)".format(log_dir), file=sys.stderr)
     try:
@@ -782,6 +801,11 @@ def run_logger(stream, args):
                         print("[trip] error: {}".format(exc), file=sys.stderr)
                         trip_err[0] = True
             row = sample(st, stamp)
+            if book is not None:                  # wraps its own errors
+                book.update(time.time(), st.get("lat", 10), st.get("lon", 10), st.get("sog"),
+                            row["state"] if row else state_now(st),
+                            row["tws"] if row else None, row["twd"] if row else None,
+                            row["heel"] if row else None)
             if row is None:
                 continue
             if row["state"] == "anchored":      # anchored time stays out entirely
@@ -815,6 +839,12 @@ def run_logger(stream, args):
         if trip is not None:
             try:
                 trip.save(force=True)
+            except Exception:
+                pass
+        if book is not None:
+            try:
+                with book.lock:
+                    book._save(force=True)
             except Exception:
                 pass
     print("\n{} rows written.".format(rows), file=sys.stderr)

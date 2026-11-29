@@ -237,6 +237,23 @@ input[type=range]::-moz-range-thumb { width:28px; height:28px; border-radius:50%
 .back { display:flex; align-items:center; gap:2px; color:var(--accent); font-weight:600; padding:6px 4px; }
 .page-body { flex:1; overflow-y:auto; padding:16px 16px 24px; }
 .page-foot { padding:10px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--line); }
+/* logbook trip page and polar card */
+.lb-head { padding:0 2px 10px; }
+.lb-head b { display:block; font-size:18px; }
+.lb-head small { color:var(--muted); font-size:13px; }
+.lb-map { height:260px; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:var(--surface2); }
+.lb-key { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); padding:6px 4px 0; }
+.lb-key i { display:inline-block; width:14px; height:4px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+.lb-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--line); border:1px solid var(--line); border-radius:14px; overflow:hidden; margin-top:12px; }
+.lb-stats div { background:var(--surface); padding:9px 12px; min-width:0; }
+.lb-stats small { display:block; color:var(--muted); font-size:11.5px; }
+.lb-stats b { font-size:17px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.lb-stats i { font-style:normal; font-size:12px; color:var(--muted); font-weight:500; }
+.lb-graph text { font-size:10px; fill:var(--muted); font-variant-numeric:tabular-nums; }
+.pol-top { display:flex; align-items:center; gap:10px; }
+.pol-top small { color:var(--muted); font-size:12px; flex:none; width:44px; line-height:1.2; }
+.pol-seg { flex:1; padding:2px; gap:2px; }
+.pol-seg button { padding:7px 0; font-size:12.5px; }
 
 /* ═══ INSTRUMENTS ══════════════════════════════════════════════ */
 .rose-wrap { display:flex; flex-direction:column; align-items:center; padding:10px 0 4px; }
@@ -1039,6 +1056,12 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
       </div>
       <p class="note" style="margin:8px 4px 0;">The camera takes a photo 30 minutes after sunrise and 30 minutes before sunset. “Take a photo now” gets one in about a minute, at most one every 10 minutes. Tap the photo to see it full size.</p>
 
+      <div class="section-title">Logbook</div>
+      <div class="list" id="lbCard"></div>
+
+      <div class="section-title">Polar</div>
+      <div class="card pad" id="polCard"></div>
+
       <div class="section-title">Cabin display</div>
       <div class="seg" id="frameSeg">
         <button data-m="auto">Auto</button><button data-m="dashboard">Instruments</button><button data-m="info">Weather</button><button data-m="photo">Photos</button>
@@ -1096,6 +1119,16 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
   </div>
   <div class="page-body" id="apBody"></div>
   <div class="page-foot"><button class="btn primary block" id="apSave" onclick="saveAlertPage()">Save</button></div>
+</div>
+
+<!-- logbook trip page -->
+<div class="page" id="tripPage">
+  <div class="page-head">
+    <button class="back" onclick="closeTrip()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>Boat</button>
+    <b id="tpTitle"></b>
+  </div>
+  <div class="page-body" id="tpBody"></div>
+  <div class="page-foot"><button class="btn primary block" onclick="tripGpx()">Export GPX</button></div>
 </div>
 
 <!-- forecast location sheet -->
@@ -5012,6 +5045,196 @@ function boatVarNow() {
   const old = age !== null && age > 60 ? ` · last report ${ago(num(t.updatedAt))}` : '';
   return `The Pi is using <span style="font-weight:700;color:var(--ink)">${fmtVar(v)}</span> — ${why}${old}.`;
 }
+// ─── logbook: the Pi's logbook.py writes logbook/<vessel> (every trip's
+// figures) and logtrack/<vessel>-<id> (one trip's track). Place names come
+// from places.json, the same list the weather maps label towns with.
+const LB = { d: null, at: 0, all: false, tr: null, trId: null, map: null, names: {} };
+async function lbFetch(path) {
+  try {
+    const r = await fetch(`${FSB}/${path}`, { cache: 'no-store' }); if (!r.ok) return null;
+    return JSON.parse(str(((await r.json()).fields || {}).data) || 'null');
+  } catch (e) { return null; }
+}
+async function lbLoad() {
+  paintLog();
+  if (LB.at && Date.now() - LB.at < 60000) return;
+  LB.d = await lbFetch(`logbook/${VESSEL}`); LB.at = Date.now(); paintLog();
+  if (LB.d && !WPL.list) { await wmPlacesLoad(); LB.names = {}; paintLog(); }
+}
+function lbPlace(p) {
+  if (!p || p[0] == null) return '—';
+  const k = p[0].toFixed(3) + ',' + p[1].toFixed(3);
+  if (LB.names[k]) return LB.names[k];
+  const pos = `${Math.abs(p[0]).toFixed(2)}°${p[0] >= 0 ? 'N' : 'S'} ${Math.abs(p[1]).toFixed(2)}°${p[1] >= 0 ? 'E' : 'W'}`;
+  if (!WPL.list) return pos;
+  const c = Math.cos(p[0] * Math.PI / 180); let best = null, bd = 1e9;
+  for (const q of WPL.list) {
+    const dy = q[1] - p[0]; if (dy > .3 || dy < -.3) continue;
+    const dx = (q[2] - p[1]) * c, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = q; }
+  }
+  const nm = Math.sqrt(bd) * 60;
+  return (LB.names[k] = !best || nm > 15 ? pos : nm <= 4 ? best[0] : `off ${best[0]}`);
+}
+const lbDur = s => { const n = Math.max(0, Math.round(s / 60)), d = Math.floor(n / 1440), h = Math.floor(n % 1440 / 60), m = n % 60; return d ? `${d} d ${h} h` : h ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m`; };
+const lbDay = t => new Date(t * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const lbTime = t => new Date(t * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const lbRoute = t => { const a = lbPlace(t.a), b = lbPlace(t.b); return a === b ? `Round trip from ${a}` : `${a} → ${b}`; };
+function paintLog() {
+  const el = $('lbCard'); if (!el) return;
+  if (!LB.at) { el.innerHTML = '<div class="row"><div class="txt"><small>Loading…</small></div></div>'; return; }
+  const D = LB.d, trips = (D && D.trips) || [], cur = D && D.current, rows = [];
+  if (cur) rows.push(`<button class="row" onclick="openTrip('${esc(cur.id)}')"><div class="ico">⛵</div><div class="txt"><b>Under way from ${esc(lbPlace(cur.a))}</b>`
+    + `<small>Since ${lbDay(cur.t0) === lbDay(Date.now() / 1000) ? '' : lbDay(cur.t0) + ' '}${lbTime(cur.t0)} · ${(cur.nm || 0).toFixed(1)} nm · ${lbDur(cur.t1 - cur.t0)}${D.at ? ' · updated ' + ago(D.at) : ''}</small></div><span class="chev">›</span></button>`);
+  if (!trips.length && !cur) {
+    el.innerHTML = `<div class="row"><div class="ico">📓</div><div class="txt"><b>No trips logged yet</b><small style="white-space:normal">The Pi writes one by itself whenever she leaves anchor or moves off, and finishes it when she anchors, stays put for half an hour, or the Vesper goes off.</small></div></div>`;
+    return;
+  }
+  const yr = new Date().getFullYear(), ty = trips.filter(t => new Date(t.t0 * 1000).getFullYear() === yr);
+  const tot = ty.reduce((a, t) => (a.nm += t.nm || 0, a.s += t.sail_s || 0, a.m += t.motor_s || 0, a), { nm: 0, s: 0, m: 0 });
+  if (ty.length) rows.push(`<div class="row"><div class="ico">🧭</div><div class="txt"><b>${yr}: ${Math.round(tot.nm).toLocaleString()} nm in ${ty.length} trip${ty.length > 1 ? 's' : ''}</b><small>${Math.round(tot.s / 3600)} h sailing · ${Math.round(tot.m / 3600)} h motoring</small></div></div>`);
+  for (const t of LB.all ? trips : trips.slice(0, 8)) {
+    rows.push(`<button class="row" onclick="openTrip('${esc(t.id)}')"><div class="txt"><b>${esc(lbRoute(t))}</b>`
+      + `<small>${lbDay(t.t0)} · ${(t.nm || 0).toFixed(1)} nm · ${lbDur(t.t1 - t.t0)}${t.max_tws ? ` · wind to ${Math.round(t.max_tws)} kn` : ''}</small></div><span class="chev">›</span></button>`);
+  }
+  if (trips.length > 8) rows.push(`<button class="row" onclick="LB.all=!LB.all;paintLog()"><div class="txt"><b style="color:var(--accent)">${LB.all ? 'Show fewer' : `Show all ${trips.length} trips`}</b></div></button>`);
+  el.innerHTML = rows.join('');
+}
+async function openTrip(id) {
+  LB.tr = null; LB.trId = id;
+  const D = LB.d || {}, s = (D.trips || []).find(t => t.id === id) || (D.current && D.current.id === id ? D.current : null);
+  $('tpTitle').textContent = s ? lbDay(s.t0) : 'Trip';
+  $('tpBody').innerHTML = '<p class="note">Loading the track…</p>';
+  $('tripPage').classList.add('open');
+  const t = await lbFetch(`logtrack/${VESSEL}-${id}`);
+  if (LB.trId !== id) return;
+  LB.tr = t || (s ? Object.assign({ track: [] }, s) : null);
+  paintTrip();
+}
+function closeTrip() { $('tripPage').classList.remove('open'); LB.trId = null; if (LB.map) { LB.map.remove(); LB.map = null; } }
+const LB_WHY = { stopped: 'It ended when she had stayed in one spot for half an hour.', anchored: 'It ended when Anchored was pressed on the cabin display.',
+                 'the Vesper went quiet': 'It ended when the Vesper had been quiet for two hours.' };
+function paintTrip() {
+  const t = LB.tr, el = $('tpBody');
+  if (!t) { el.innerHTML = '<p class="note">This trip could not be loaded.</p>'; return; }
+  const kn = v => v ? `${v.toFixed(1)} <i>kn</i>` : '–', wk = v => v ? `${Math.round(v)} <i>kn</i>` : '–';
+  const cells = [['Distance', `${(t.nm || 0).toFixed(1)} <i>nm</i>`], ['Time', lbDur(t.t1 - t.t0)], ['Average', kn(t.avg_sog)],
+    ['Sailing', lbDur(t.sail_s || 0)], ['Motoring', lbDur(t.motor_s || 0)], ['Top speed', kn(t.max_sog)],
+    ['Wind', t.avg_tws != null ? `${Math.round(t.avg_tws)} <i>kn${t.twd != null ? ' ' + compass(t.twd) : ''}</i>` : '–'], ['Top wind', wk(t.max_tws)], ['Gust', wk(t.gust)]];
+  const tr = t.track || [], thinned = t.pts > tr.length;
+  el.innerHTML = `<div class="lb-head"><b>${esc(lbRoute(t))}</b><small>${lbDay(t.t0)}, ${lbTime(t.t0)} – ${t.open ? 'under way' : (lbDay(t.t1) !== lbDay(t.t0) ? lbDay(t.t1) + ', ' : '') + lbTime(t.t1)}${t.max_heel ? ` · heeled to ${t.max_heel}°` : ''}</small></div>
+    <div class="lb-map" id="tpMap"></div>
+    <div class="lb-key"><span><i style="background:#2f7de1"></i>Sailing</span><span><i style="background:#f2a43a"></i>Motoring</span><span><i style="background:#8a94a0"></i>Not set</span></div>
+    <div class="lb-stats">${cells.map(c => `<div><small>${c[0]}</small><b>${c[1]}</b></div>`).join('')}</div>
+    <div class="section-title">Speed and wind</div>
+    <div class="card pad">${lbGraph(tr)}</div>
+    <p class="note" style="margin:8px 4px 0;">Top speed is the best 30-second average over the ground, top wind the best 1-minute average of true wind, gust the best 5 seconds. ${esc(LB_WHY[t.why] || '')}${thinned ? ` The track here is thinned to ${tr.length} of ${t.pts} points; the full one stays on the Pi (~/logbook).` : ''}</p>`;
+  setTimeout(() => lbMap(t), 30);
+}
+function lbMap(t) {
+  const box = $('tpMap'); if (!box || typeof L === 'undefined') return;
+  if (LB.map) { LB.map.remove(); LB.map = null; }
+  const m = L.map(box, { zoomControl: false, attributionControl: false });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'base-tiles' }).addTo(m);
+  L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom: 18, opacity: .9 }).addTo(m);
+  const tr = (t.track || []).filter(p => p[1] != null && p[2] != null);
+  const col = k => k === 1 ? '#f2a43a' : k === 0 ? '#2f7de1' : '#8a94a0';
+  let run = [], k = null;
+  const flush = () => { if (run.length > 1) L.polyline(run, { color: col(k), weight: 4, opacity: .95 }).addTo(m); };
+  for (const p of tr) {                       // each step takes the colour of the point it reaches
+    const pk = p[6] ?? 2;
+    if (pk !== k) { flush(); run = run.length ? [run[run.length - 1]] : []; k = pk; }
+    run.push([p[1], p[2]]);
+  }
+  flush();
+  const dot = (p, c) => L.circleMarker(p, { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 }).addTo(m);
+  if (tr.length) {
+    const e = tr[tr.length - 1];
+    dot([tr[0][1], tr[0][2]], '#2c8a5c'); dot([e[1], e[2]], t.open ? '#1f6f9a' : '#c6372c');
+    m.fitBounds(L.latLngBounds(tr.map(p => [p[1], p[2]])).pad(.12), { maxZoom: 15 });
+  } else if (t.a) m.setView(t.a, 12);
+  LB.map = m;
+  setTimeout(() => { if (LB.map === m) m.invalidateSize(); }, 300);
+}
+function lbGraph(tr) {
+  const P = tr.filter(p => p[0]);
+  if (P.length < 3) return '<p class="note">Not enough track for a graph.</p>';
+  const W = 340, H = 150, l = 26, r = 28, top = 8, bot = 20;
+  const t0 = P[0][0], t1 = P[P.length - 1][0], span = Math.max(60, t1 - t0);
+  const sMax = Math.ceil(Math.max(4, ...P.map(p => p[3] || 0)) / 2) * 2, wMax = Math.ceil(Math.max(10, ...P.map(p => p[4] || 0)) / 5) * 5;
+  const x = t => l + (t - t0) / span * (W - l - r), yS = v => top + (1 - v / sMax) * (H - top - bot), yW = v => top + (1 - v / wMax) * (H - top - bot);
+  const path = (i, y) => { let d = '', prev = null; for (const p of P) { const v = p[i]; if (v == null || (prev && p[0] - prev > 900)) prev = null; if (v == null) continue; d += (prev ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(v).toFixed(1); prev = p[0]; } return d; };
+  let g = '';
+  for (let k = 0; k <= 4; k++) {
+    const yy = top + k / 4 * (H - top - bot);
+    g += `<line x1="${l}" x2="${W - r}" y1="${yy}" y2="${yy}" stroke="var(--line)"/>`
+      + `<text x="${l - 4}" y="${yy + 3}" text-anchor="end" fill="var(--accent)">${+(sMax * (1 - k / 4)).toFixed(1)}</text>`
+      + `<text x="${W - r + 4}" y="${yy + 3}" fill="var(--teal)">${Math.round(wMax * (1 - k / 4))}</text>`;
+  }
+  // time marks: every 10 min .. 2 days, about four of them, on round local times
+  const step = [10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880].find(m => span / 60 / m <= 5) || 5760;
+  const d = new Date(t0 * 1000); d.setSeconds(0, 0);
+  const onMark = () => step < 60 ? d.getMinutes() % step === 0 : d.getMinutes() === 0 && d.getHours() % Math.min(step / 60, 24) === 0;
+  d.setMinutes(d.getMinutes() + 1); while (!onMark()) d.setMinutes(d.getMinutes() + 1);
+  for (; d.getTime() / 1000 <= t1; d.setMinutes(d.getMinutes() + step)) {
+    const xx = x(d.getTime() / 1000);
+    const lab = d.getHours() === 0 && d.getMinutes() === 0 ? d.toLocaleDateString('en-US', { weekday: 'short' })
+      : d.toLocaleTimeString('en-US', step < 60 ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' });
+    g += `<line x1="${xx}" x2="${xx}" y1="${top}" y2="${H - bot}" stroke="var(--line)"/><text x="${xx}" y="${H - 6}" text-anchor="middle">${lab}</text>`;
+  }
+  const wl = path(4, yW), area = wl.split('M').filter(Boolean).map(seg => {   // wind as a shaded area, each unbroken stretch closed to the axis
+    const pts = seg.split('L'), x0 = pts[0].split(' ')[0], x1 = pts[pts.length - 1].split(' ')[0];
+    return `M${x0} ${H - bot}L${seg}L${x1} ${H - bot}Z`;
+  }).join('');
+  return `<svg class="lb-graph" viewBox="0 0 ${W} ${H}" width="100%">${g}`
+    + `<path d="${area}" fill="var(--teal)" fill-opacity=".16"/><path d="${wl}" fill="none" stroke="var(--teal)" stroke-width="1.2"/>`
+    + `<path d="${path(3, yS)}" fill="none" stroke="var(--accent)" stroke-width="2.2"/></svg>`
+    + `<div class="lb-key" style="padding-top:2px"><span><i style="background:var(--accent)"></i>Speed over ground, kn (left)</span><span><i style="background:var(--teal);opacity:.5;height:8px"></i>True wind, kn (right)</span></div>`;
+}
+async function tripGpx() {
+  const t = LB.tr; if (!t || !(t.track || []).length) { toast('No track to export yet'); return; }
+  const day = new Date(t.t0 * 1000).toISOString().slice(0, 10), name = `${lbRoute(t)}, ${day}`;
+  const iso = s => new Date(s * 1000).toISOString().replace('.000Z', 'Z');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Harvest Watch" xmlns="http://www.topografix.com/GPX/1/1">\n`
+    + `<metadata><name>${esc(name)}</name><time>${iso(t.t0)}</time></metadata>\n<trk><name>${esc(name)}</name><trkseg>\n`
+    + t.track.filter(p => p[1] != null).map(p => `<trkpt lat="${p[1]}" lon="${p[2]}"><time>${iso(p[0])}</time></trkpt>`).join('\n')
+    + '\n</trkseg></trk>\n</gpx>\n';
+  const fname = `harvest-moon-${day}.gpx`, file = new File([xml], fname, { type: 'application/gpx+xml' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } }
+  catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = fname;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+
+// ─── her polar, as the Pi has learned it (see LPOL by the router) ───
+const POLV = { tws: 12 };
+async function polLoad() { paintPolar(); await lpolLoad(); paintPolar(); }
+function paintPolar() {
+  const el = $('polCard'); if (!el) return;
+  const D = LPOL.d, ok = lpolOk(), T = PX_POLAR.tws, A = PX_POLAR.twa, i = Math.max(0, T.indexOf(POLV.tws));
+  const des = PX_POLAR.v[i], lrn = ok ? D.v[i] : null, src = ok && D.src ? D.src[i] : [];
+  const vmax = Math.max(4, ...des, ...(lrn || [])), R = Math.ceil(vmax / 2) * 2;
+  const cx = 24, cy = 150, rad = 128, pt = (a, v) => [cx + rad * v / R * Math.sin(a * Math.PI / 180), cy - rad * v / R * Math.cos(a * Math.PI / 180)];
+  let g = '';
+  for (let v = 2; v <= R; v += 2) {
+    const r_ = rad * v / R;
+    g += `<path d="M${cx} ${cy - r_} A${r_} ${r_} 0 0 1 ${cx} ${cy + r_}" fill="none" stroke="var(--line)"/><text x="${cx - 4}" y="${cy - r_ + 4}" text-anchor="end">${v}</text>`;
+  }
+  for (let a = 30; a < 180; a += 30) { const [x2, y2] = pt(a, R); g += `<line x1="${cx}" y1="${cy}" x2="${x2}" y2="${y2}" stroke="var(--line)"/><text x="${cx + (rad + 10) * Math.sin(a * Math.PI / 180)}" y="${cy - (rad + 10) * Math.cos(a * Math.PI / 180) + 3}" text-anchor="middle">${a}°</text>`; }
+  const line = (v, attrs) => `<path d="${A.map((a, j) => (j ? 'L' : 'M') + pt(a, v[j]).map(n => n.toFixed(1)).join(' ')).join('')}" fill="none" ${attrs}/>`;
+  g += line(des, `stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"`);
+  if (lrn) {
+    g += line(lrn, `stroke="var(--accent)" stroke-width="2.2"`);
+    A.forEach((a, j) => { if (src[j] === 'M') { const [x, y] = pt(a, lrn[j]); g += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.2"/>`; } });
+  }
+  const cap = ok
+    ? `Learned from ${D.hours} h of sailing${D.first ? ` (${D.first === D.last ? D.first : D.first + ' to ' + D.last})` : ''}: ${D.measured} of ${D.cells} cells measured (dots), the rest the design (dashed) scaled ×${(D.ratio || 1).toFixed(2)} to match her. Speeds are the 70th percentile, an ordinary day rather than her best. Rebuilt ${ago(D.at)}; the passage router sails on it.`
+    : D ? `${esc(D.status === 'ok' ? `Only ${D.measured} cells measured so far.` : D.status || 'Not built yet.')}${D.hours ? ` ${D.hours} h of sailing logged.` : ''} Until enough is measured the router uses the IP380 design polar (dashed). The Pi rebuilds hers after every trip and each morning.`
+    : `The IP380 design estimate (dashed). The Pi learns her own from the logs as you sail and rebuilds it after every trip and each morning; it shows here once a few cells are measured.`;
+  el.innerHTML = `<div class="pol-top"><small>True wind, kn</small><div class="seg pol-seg">${T.map(w => `<button class="${w === T[i] ? 'on' : ''}" onclick="POLV.tws=${w};paintPolar()">${w}</button>`).join('')}</div></div>`
+    + `<svg class="lb-graph" viewBox="0 0 190 300" style="display:block;margin:6px auto 0;max-width:230px;width:60%">${g}</svg>`
+    + `<div class="lb-key" style="justify-content:center"><span><i style="background:var(--accent)"></i>Hers</span><span><i style="background:var(--faint)"></i>Design</span></div>`
+    + `<p class="note" style="margin:8px 0 0">${cap}</p>`;
+}
 function boatHem(h) { boatVarHem = h; document.querySelectorAll('#bsHem button').forEach(b => b.classList.toggle('on', b.dataset.h === h)); }
 function paintBoat() {
   const el = $('boatSetup');
@@ -5371,9 +5594,31 @@ function pxBin(arr, x) {                       // [index, fraction] with arr[i] 
   let i = 0; while (arr[i + 1] < x) i++;
   return [i, (x - arr[i]) / (arr[i + 1] - arr[i])];
 }
+// Her own polar, learned from the logs by the Pi (polar_sync.py: the 70th
+// percentile of measured speed in each cell, unmeasured cells from the design
+// estimate scaled to how she compares). Used once enough cells are measured,
+// unless "Design" is picked in the router's settings.
+const LPOL = { d: null, at: 0, p: null };
+function lpolLoad(force) {
+  if (!force && LPOL.p && Date.now() - LPOL.at < 10 * 60000) return LPOL.p;
+  LPOL.at = Date.now();
+  LPOL.p = fetch(`${FSB}/polars/${VESSEL}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+    .then(j => { const d = j && JSON.parse(str((j.fields || {}).data) || 'null'); if (d) LPOL.d = d; return LPOL.d; })
+    .catch(() => LPOL.d);
+  return LPOL.p;
+}
+function lpolOk() {
+  const d = LPOL.d;
+  return !!(d && d.status === 'ok' && d.measured >= 6 && Array.isArray(d.v) && d.v.length === PX_POLAR.tws.length
+    && d.v.every(r => Array.isArray(r) && r.length === PX_POLAR.twa.length && r.every(x => x > 0 && x < 20)));
+}
+let pxPolarTab = PX_POLAR;
+const pxLearned = () => pxPolarTab !== PX_POLAR;
+function pxPolarPick() { pxPolarTab = pxR('polar') !== 'design' && lpolOk() ? LPOL.d : PX_POLAR; return pxPolarTab; }
+const pxPolarName = () => pxLearned() ? 'her own polar, learned from the logs' : 'the IP380 design polar';
 function pxPolar(tws, twa) {
   if (!(tws > 0) || !(twa >= 45)) return 0;
-  const P = PX_POLAR, k = tws < P.tws[0] ? tws / P.tws[0] : 1;
+  const P = pxPolarTab, k = tws < P.tws[0] ? tws / P.tws[0] : 1;
   const [i, a] = pxBin(P.tws, Math.max(tws, P.tws[0])), [j, b] = pxBin(P.twa, twa);
   const v = P.v, r0 = v[i][j] + (v[i][j + 1] - v[i][j]) * b, r1 = v[i + 1][j] + (v[i + 1][j + 1] - v[i + 1][j]) * b;
   return (r0 + (r1 - r0) * a) * k;
@@ -5615,9 +5860,10 @@ function pxRouteRun(F, M, Lm, pts, t0, o) {     // run to the end (tests, and sh
 const PX_URL = `${FSB}/weather/${VESSEL}-passage`;
 const PX_MODELS = ['ecmwf', 'gfs', 'aifs', 'nam', 'hrrr'];
 const PX_DEF = { routes: [], cur: '', speed: 5.5, lim: { wind: 25, gust: 32, wave: 8, up: 15, wac: 15 }, models: ['ecmwf', 'gfs', 'aifs'], within: 3,
-                 mode: 'plan', every: 12, day: false, r: { pct: 85, motorBelow: 4, motorKn: 6, gph: 0.95, keep: true, minDepth: 20, waves: true } };
+                 mode: 'plan', every: 12, day: false, r: { pct: 85, lpct: 100, polar: 'learned', motorBelow: 4, motorKn: 6, gph: 0.95, keep: true, minDepth: 20, waves: true } };
 const PX_LIMS = [
-  { k: 'pct', label: 'Boat speed', sub: 'Percent of the IP380 design polar', unit: '%', step: 5, min: 50, max: 120, mode: 'route' },
+  { k: 'pct', label: 'Boat speed', sub: 'Percent of the IP380 design polar', unit: '%', step: 5, min: 50, max: 120, mode: 'route', design: true },
+  { k: 'lpct', label: 'Boat speed', sub: 'Percent of her learned polar (already an ordinary day, not her best)', unit: '%', step: 5, min: 50, max: 120, mode: 'route', learned: true },
   { k: 'motorBelow', label: 'Motor when slower than', sub: '0 means sail only, never motor', unit: 'kn', step: .5, min: 0, max: 6, dp: 1, mode: 'route' },
   { k: 'motorKn', label: 'Motoring speed', sub: 'Through the water', unit: 'kn', step: .5, min: 3, max: 8, dp: 1, mode: 'route' },
   { k: 'gph', label: 'Fuel use', sub: 'While motoring', unit: 'gal/h', step: .05, min: .3, max: 2, dp: 2, mode: 'route' },
@@ -5797,6 +6043,10 @@ function pxBump(k, dir) {
   clearTimeout(PX.evalT);
   PX.evalT = setTimeout(() => k === 'gph' ? pxPaint() : pxRouteAll(), 700);
 }
+function pxSetPolar(v) {
+  PX.d.r = Object.assign({}, PX_DEF.r, PX.d.r, { polar: v });
+  pxPaintLimits(); pxSave(); pxRouteAll();
+}
 function pxToggleModel(id) {
   const on = PX.d.models.includes(id);
   if (on && PX.d.models.length === 1) { toast('Keep at least one model'); return; }
@@ -5921,9 +6171,16 @@ function pxPaintLimits() {
   const route = PX.d.mode === 'route';
   $('pxLimitsTitle').textContent = 'Your boat and limits';
   $('pxNote').textContent = route
-    ? `The router sails each model’s wind on the IP380 design polar, with RTOFS ocean currents (the Gulf Stream included), clear of land${PX.depthOk ? `, of water shallower than ${pxR('minDepth')} ft (NOAA ETOPO 2022 depths, shaded red on the chart; a 15-second survey grid, so not every rock or bar is in it)` : ''} and of the keep-out areas drawn off Hatteras, Cape Lookout and Cape Fear. Points you add between start and finish are passed in order. Start and finish in open water, outside any cut. Use it as a cross-check on the official forecast and the rally’s weather briefing, not a go/no-go.`
-    : `Each departure is routed on each model: the IP380 design polar, RTOFS ocean currents, clear of land${PX.depthOk ? `, of water shallower than ${pxR('minDepth')} ft (NOAA ETOPO 2022 depths, shaded red)` : ''} and of the keep-out areas drawn off Hatteras, Cape Lookout and Cape Fear. Use it as a cross-check on the official forecast and the rally’s weather briefing, not a go/no-go.`;
-  $('pxLimits').innerHTML = PX_LIMS.map(L_ => {
+    ? `The router sails each model’s wind on ${pxPolarName()}, with RTOFS ocean currents (the Gulf Stream included), clear of land${PX.depthOk ? `, of water shallower than ${pxR('minDepth')} ft (NOAA ETOPO 2022 depths, shaded red on the chart; a 15-second survey grid, so not every rock or bar is in it)` : ''} and of the keep-out areas drawn off Hatteras, Cape Lookout and Cape Fear. Points you add between start and finish are passed in order. Start and finish in open water, outside any cut. Use it as a cross-check on the official forecast and the rally’s weather briefing, not a go/no-go.`
+    : `Each departure is routed on each model: ${pxPolarName()}, RTOFS ocean currents, clear of land${PX.depthOk ? `, of water shallower than ${pxR('minDepth')} ft (NOAA ETOPO 2022 depths, shaded red)` : ''} and of the keep-out areas drawn off Hatteras, Cape Lookout and Cape Fear. Use it as a cross-check on the official forecast and the rally’s weather briefing, not a go/no-go.`;
+  pxPolarPick();
+  const D = LPOL.d, ok = lpolOk(), lrn = pxLearned();
+  const polRow = `<div class="row"><div class="txt"><b>Polar</b><small>${ok
+      ? `Learned from ${D.hours} h of sailing: ${D.measured} of ${D.cells} cells measured${D.ratio ? `, she sails ${Math.abs(Math.round((D.ratio - 1) * 100))}% ${D.ratio >= 1 ? 'faster' : 'slower'} than the design there` : ''}. The rest is the design, scaled to match`
+      : D ? `Design estimate. ${esc(D.status === 'ok' ? `Only ${D.measured} cells measured so far` : D.status || '')}${D.hours ? ` (${D.hours} h of sailing logged)` : ''} — the Pi learns hers as you sail`
+      : 'Design estimate. The Pi learns her own polar from the logs as you sail'}</small></div>`
+    + (ok ? `<div class="seg" style="width:160px;"><button class="${lrn ? 'on' : ''}" onclick="pxSetPolar('learned')">Learned</button><button class="${lrn ? '' : 'on'}" onclick="pxSetPolar('design')">Design</button></div>` : '') + '</div>';
+  $('pxLimits').innerHTML = polRow + PX_LIMS.filter(L_ => !(L_.design && lrn) && !(L_.learned && !lrn)).map(L_ => {
     const v = pxGet(L_.k);
     return `<div class="row"><div class="txt"><b>${L_.label}</b><small>${L_.sub}</small></div>`
       + `<div class="px-step"><button onclick="pxBump('${L_.k}',-1)" aria-label="Less">−</button>`
@@ -5953,7 +6210,7 @@ const pxCurTxt = (cs, cd) => cs === cs && cs >= 0.1 ? `${cs.toFixed(1)} <small>$
 // through each of your points in between, sailed on the IP380 polar. Land
 // from land.png beside this page (Natural Earth, 1 nm cells). Runs here on
 // the phone a slice at a time, so the page stays responsive.
-const PX_RDEF = { pct: 85, motorBelow: 4, motorKn: 6, gph: 0.95, keep: true };
+const PX_RDEF = { pct: 85, lpct: 100, polar: 'learned', motorBelow: 4, motorKn: 6, gph: 0.95, keep: true };
 const PXL = { p: null };
 function pxLandImg() {
   if (!PXL.p) PXL.p = new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = 'land.png?v=1'; });
@@ -6062,7 +6319,9 @@ async function pxRouteAll() {
   if (!r || r.pts.length < 2 || PX.editing) return;            // both pages route: planning and routing
   if (!PX.deps.length) PX.deps = pxDepartures(PX.d.within);
   if (!PX.deps.includes(PX.rdep)) PX.rdep = PX.deps[0];
-  const ctx = JSON.stringify([r.pts, PX.d.r, PX.d.lim]);
+  await lpolLoad(); if (gen !== PX.rgen) return;
+  pxPolarPick();
+  const ctx = JSON.stringify([r.pts, PX.d.r, PX.d.lim, pxLearned() ? LPOL.d.at : 0]);
   if (ctx !== PX.rcKey) { PX.rc = {}; PX.rcKey = ctx; }
   const pts = r.pts, lats = pts.map(p => p[0]), lons = pts.map(p => p[1]);
   const box = [Math.min(...lats) - 3, Math.min(...lons) - 3, Math.max(...lats) + 3, Math.max(...lons) + 3];
@@ -6076,7 +6335,7 @@ async function pxRouteAll() {
   const marine = pxEnsure('marine', box, tEnd, ['wh', 'wp', 'wvd']);
   const Cg = await pxEnsure('current', box, tEnd, ['cs', 'cd']);
   if (gen !== PX.rgen) return;
-  const o = { pct: pxR('pct') / 100, motorBelow: pxR('motorBelow'), motorKn: pxR('motorKn'), lim: PX.d.lim, keep: pxR('keep'), waves: pxR('waves'),
+  const o = { pct: pxR(pxLearned() ? 'lpct' : 'pct') / 100, motorBelow: pxR('motorBelow'), motorKn: pxR('motorKn'), lim: PX.d.lim, keep: pxR('keep'), waves: pxR('waves'),
               C: Cg && !Cg.none ? Cg : null };
   const Fs = {};
   for (const id of PX.d.models) {
@@ -6310,7 +6569,7 @@ function pxOpenRoute(id) {
       + (hasC ? `<td${e.wac ? cls(e.ws > Lm.wac, e.ws > Lm.wac * C) : ''}>${pxCurTxt(e.cs, e.cd)}${e.wac ? ' <small>vs wind</small>' : ''}</td>` : '') + '</tr>';
   }
   html += '</table></div>';
-  html += `<p class="note" style="margin-top:8px;">Heading is true, through the water${hasC ? '; the current then carries her, so the track made good differs' : ''}. Sailed at ${pxR('pct')}% of the IP380 design polar${pxR('motorBelow') > 0 ? `, motoring at ${pxR('motorKn')} kn whenever sailing would be slower than ${pxR('motorBelow')} kn` : ', never motoring'}; each tack or gybe costs 5 minutes. `
+  html += `<p class="note" style="margin-top:8px;">Heading is true, through the water${hasC ? '; the current then carries her, so the track made good differs' : ''}. Sailed at ${pxR(pxLearned() ? 'lpct' : 'pct')}% of ${pxPolarName()}${pxR('motorBelow') > 0 ? `, motoring at ${pxR('motorKn')} kn whenever sailing would be slower than ${pxR('motorBelow')} kn` : ', never motoring'}; each tack or gybe costs 5 minutes. `
     + `${hasC ? `Currents ${pxCurName(pxCurGrid())} (“vs wind” where the wind blows against a current over 1 kn). ` : 'No current data loaded, so no currents. '}No slowing for waves. ${pxLabel(id)} run ${pxRunName(x.run)}. For weather strategy only: check every leg against the chart.</p>`;
   pxOpenSheet(`${pxLabel(id)} route · leaving ${pxDT(x.t0 * 1000)}`, html);
 }
@@ -6368,7 +6627,7 @@ function showView(v) {
   $('viewName').textContent = VIEW_NAMES[v];
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
   if (v === 'anchor') setTimeout(() => map.invalidateSize(), 50);
-  if (v === 'boat') { paintBoat(); loadFrameMode(); loadCam(); setTimeout(paintScreenDiag, 50); }
+  if (v === 'boat') { paintBoat(); loadFrameMode(); loadCam(); lbLoad(); polLoad(); setTimeout(paintScreenDiag, 50); }
   if (v === 'valid') loadValid(false);
   if (v === 'brief') loadBrief(false);
   if (v === 'marine') loadMarine(false);
