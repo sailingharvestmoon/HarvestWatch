@@ -93,6 +93,7 @@ export default {
       if (u.searchParams.get('run') === 'obs') return json(await jobObs(e, await getState(e)));
       if (u.searchParams.get('run') === 'stations') return json(await jobStations(e, await getState(e)));
       if (u.searchParams.get('run') === 'marine') return json(await jobMarine(e, await getState(e)));
+      if (u.searchParams.get('run') === 'bahamas') return json(await jobBahamas(e, await getState(e)));
       if (u.searchParams.get('run') === 'briefing') return json(await briefPush(e, await getState(e), true));
       if (u.searchParams.get('run') === 'fronts') return json(await jobFronts(e, await getState(e)));
       if (u.searchParams.get('run') === 'wx') return json(await jobWx(e, await getState(e)));
@@ -250,6 +251,7 @@ async function getState(e) {
            place: parse(str(f.place), null), pressSrc: str(f.pressSrc),
            lastObs: num(f.lastObs) || 0, fcAlert: parse(str(f.fcAlert), {}),
            lastStations: num(f.lastStations) || 0, lastMarine: num(f.lastMarine) || 0, briefDay: str(f.briefDay),
+           lastBah: num(f.lastBah) || 0,
            marineOk: !!(f.marineOk && f.marineOk.booleanValue) };
 }
 async function boatPosition(e) {
@@ -280,6 +282,7 @@ async function tick(e) {
   if (now - st.lastObs > OBS_EVERY_MIN * 60000) return jobObs(e, st);
   if (now - st.lastStations > STATIONS_EVERY_MIN * 60000) return jobStations(e, st);
   if (now - st.lastMarine > (st.marineOk ? MARINE_EVERY_MIN : 20) * 60000) return jobMarine(e, st);
+  if (now - st.lastBah > BAH_EVERY_MIN * 60000) return jobBahamas(e, st);
   if (new Date(now).getUTCMinutes() % 5 === 0) return briefPush(e, st);
   return { idle: true };
 }
@@ -1182,6 +1185,79 @@ async function dataFeed(e, u) {
 //   [kind 'b'|'m', id, lat, lon, time ms, wind from deg, wind kn, gust kn,
 //    wave ft, wave period s, pressure hPa, air °F, water °F, name]
 const STATIONS_EVERY_MIN = 20, MARINE_EVERY_MIN = 180, MS_TO_KN = 1.943844;
+
+// ═══ JOB: Bahamas Department of Meteorology (met.gov.bs) ═════════
+// The official Bahamas public and marine forecasts, from the JSON the
+// department's own website reads (api/public-met/v1). They're issued about
+// twice a day; checked hourly. weather/<vessel>-bahamas.
+// The marine feed's region ids don't match its text, so each region is
+// named from its "(INCLUDING ...)" list instead.
+const BDM = 'https://met.gov.bs/api/public-met/v1', BAH_EVERY_MIN = 60;
+const BAH_REGIONS = [['Northern Bahamas', /GRAND BAHAMA|ABACO|BIMINI/i], ['Northwest Bahamas', /NEW PROVIDENCE|ANDROS|BERRY|ELEUTHERA/i],
+                     ['Central Bahamas', /EXUMA|CAT ISLAND|LONG ISLAND|SAN SALVADOR/i], ['Southeast Bahamas', /INAGUA|ACKLINS|CROOKED|MAYAGUANA|RAGGED/i]];
+const bahClean = t => String(t || '').replace(/\s*BAHMET\s+\S+\s*$/i, '').replace(/\s+/g, ' ').trim();
+function bahRegion(g) {
+  const raw = String((g && g.rawText) || ''), m = /^\s*\(INCLUDING ([^)]*)\)\s*:?\s*/i.exec(raw);
+  const incl = m ? m[1].replace(/\s*&?\s*ADJACENT WATERS/i, '').trim() : '';
+  const name = (BAH_REGIONS.find(([, re]) => re.test(incl)) || [g && g.regionName || 'The Bahamas'])[0];
+  const body = bahClean(m ? raw.slice(m[0].length) : raw), parts = [];
+  const re = /\b(ADVISORY|WARNINGS?|WINDS|LOCAL SEAS|SEAS|GULF STREAM|SWELLS?|WEATHER|VISIBILITY|SKY CONDITIONS|PRECIPITATION)\s*:/g;
+  const hits = [...body.matchAll(re)];
+  hits.forEach((h, i) => { const t = body.slice(h.index + h[0].length, i + 1 < hits.length ? hits[i + 1].index : body.length).trim(); if (t) parts.push([h[1][0] + h[1].slice(1).toLowerCase(), t]); });
+  if (!parts.length && body) parts.push(['Forecast', body]);
+  const titled = incl.toLowerCase().replace(/\b([a-z])/g, c => c.toUpperCase()).replace(/\bThe\b/g, 'the');
+  return { name, incl: titled, parts };
+}
+// "ISSUED BY ... AT 6:00 P.M. EST FRIDAY, NOVEMBER 27 TH , 2026" -> ms
+function bahIssued(raw) {
+  const t = String(raw || '').replace(/\s+/g, ' ');
+  const m = /\bAT (\d{1,2}):(\d{2}) ?([AP])\.? ?M\.? ?(E[SD]T)\b[^,]*, ([A-Z]+) (\d{1,2}) ?(?:ST|ND|RD|TH)? ?,? ?(\d{4})/i.exec(t);
+  if (!m) return null;
+  const mon = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'].indexOf(m[5].slice(0, 3).toUpperCase());
+  if (mon < 0) return null;
+  const h = (+m[1] % 12) + (m[3].toUpperCase() === 'P' ? 12 : 0), off = m[4].toUpperCase() === 'EDT' ? 4 : 5;
+  return Date.UTC(+m[7], mon, +m[6], h + off, +m[2]);
+}
+async function jobBahamas(e, st) {
+  const now = Date.now();
+  await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastBah: now }, true);
+  const [F, A] = await Promise.all([getJson(`${BDM}/forecasts`, { Accept: 'application/json' }, 1), getJson(`${BDM}/weather-alerts`, { Accept: 'application/json' }, 1).catch(() => null)]);
+  const M = F && (F.marineForecast || F.marine_forecast), P = F && (F.publicForecast || F.public_forecast);
+  if (!M && !P) return { ok: false, note: 'no forecasts in the answer' };
+  const txt = v => (Array.isArray(v) ? v : []).map(x => bahClean(typeof x === 'string' ? x : x && x.text)).filter(Boolean);
+  const out = { at: now, src: 'met.gov.bs' };
+  if (M) {
+    const raw = M.rawText || M.raw_text || '';
+    const nx = /NEXT SCHEDULED FORECASTS? WILL BE ISSUED AT (\d{1,2}:\d{2} ?[AP]\.? ?M\.?(?: ?E[SD]T)?)/i.exec(raw.replace(/\s+/g, ' '));
+    out.marine = {
+      issued: bahIssued(raw) || Date.parse(M.issuedAt || M.issued_at || '') || null, file: M.sourceFileName || M.source_file_name || '',
+      next: nx ? nx[1].trim() : '', situation: bahClean(M.generalSituation || M.general_situation).replace(/^GENERAL SITUATION:\s*/i, ''),
+      outlook: bahClean(M.outlook), tropical: bahClean(M.tropicalOutlook || M.tropical_outlook), warnings: txt(M.warnings),
+      regions: (M.regionForecasts || M.region_forecasts || []).map(bahRegion),
+      days: (M.extendedForecasts || M.extended_forecasts || []).map(d => ({ date: d.date, summary: bahClean(d.summary), advisory: bahClean(d.advisory),
+        winds: String(d.winds || '').replace(/\n(?![A-Z][a-z]+[ ,&])/g, ' ').trim(), seas: String(d.seas || '').replace(/\n(?![A-Z][a-z]+[ ,&:])/g, ' ').trim(), weather: bahClean(d.weather) }))
+    };
+  }
+  if (P) {
+    out.pub = {
+      issued: Date.parse(P.issuedAt || '') || null, file: P.sourceFileName || P.source_file_name || '',
+      situation: bahClean(P.generalSituation || P.general_situation), outlook: bahClean(P.outlook), warnings: txt(P.warnings),
+      notes: txt(P.specialNotes || P.special_notes),
+      regions: (P.regionForecasts || P.region_forecasts || []).map(g => { const r = bahRegion(g);
+        return { name: r.name, incl: r.incl, sky: bahClean(g.skyConditions), rain: bahClean(g.precipitation), winds: bahClean(g.winds), max: g.maxTempF ?? null, min: g.minTempF ?? null }; }),
+      days: (P.extendedForecasts || P.extended_forecasts || []).map(d => ({ date: d.date, label: d.dayLabel || d.date, temps: d.temps || null,
+        regions: Object.fromEntries(Object.entries(d.regionConditions || {}).map(([k, v]) => [({ northern_bahamas: 'Northern Bahamas', northwest: 'Northwest Bahamas', central: 'Central Bahamas', southeast: 'Southeast Bahamas' })[k] || k,
+          { sky: bahClean(v.skyConditions), rain: bahClean(v.precipitation), winds: bahClean(v.winds) }])) }))
+    };
+  }
+  out.alerts = (A && Array.isArray(A.alerts) ? A.alerts : []).slice(0, 10).map(a => typeof a === 'string' ? { text: bahClean(a) } : {
+    title: bahClean(a.title || a.headline || a.event || a.type || a.name), text: bahClean(a.description || a.text || a.body || a.message || a.summary),
+    issued: a.issuedAt || a.issued_at || a.createdAt || a.created_at || null, until: a.expiresAt || a.expires_at || a.validUntil || a.valid_until || null,
+    level: a.severity || a.level || a.category || '' });
+  await fsWrite(e, `weather/${e.VESSEL_ID}-bahamas`, { data: JSON.stringify(out), updatedAt: now });
+  return { ok: true, marine: out.marine ? `${out.marine.regions.length} regions, issued ${out.marine.issued ? new Date(out.marine.issued).toISOString() : '?'}` : 'none',
+           public: out.pub ? `${out.pub.regions.length} regions` : 'none', alerts: out.alerts.length };
+}
 async function jobStations(e, st) {
   const now = Date.now();
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastStations: now }, true);
@@ -1464,6 +1540,21 @@ async function writeBriefing(e, data) {
     const tides = str(wx.tides).split(' / ').filter(Boolean).map(x => { const q = x.split(' '); return `${/^HIGH/i.test(x) ? 'high' : 'low'} ${q[1]} (${(q[2] || '').replace('ft', ' ft')})`; });
     if (tides.length) S.push({ h: 'Tides', t: `${str(wx.tideStation) ? str(wx.tideStation).replace(/\b\w+/g, x => x[0] + x.slice(1).toLowerCase()) + ': ' : ''}${tides.join(', ')}.` });
     if (str(wx.sunrise)) S.push({ h: 'Sun', t: `Rises ${str(wx.sunrise)}, sets ${str(wx.sunset)}.` });
+  } catch (err) {}
+  // In the Bahamas: the Department of Meteorology's own marine forecast for this region
+  try {
+    const la = data.lat, lo = data.lon;
+    if (la > 20.5 && la < 27.6 && lo > -80.6 && lo < -72.4) {
+      const B = parse(str((await fsGet(e, `weather/${e.VESSEL_ID}-bahamas`) || {}).data), null), Mr = B && B.marine;
+      const name = la >= 25.9 || (la >= 25.3 && lo < -78.8) ? 'Northern Bahamas' : (lo < -77 && la >= 23.5) || la >= 24.75 ? 'Northwest Bahamas' : la >= 22.9 ? 'Central Bahamas' : 'Southeast Bahamas';
+      const r = Mr && Mr.regions.find(x => x.name === name);
+      if (r) {
+        const get = k => (r.parts.find(x => x[0].toLowerCase() === k) || [])[1];
+        const bits = [get('advisory'), get('winds') && 'Winds ' + get('winds')[0].toLowerCase() + get('winds').slice(1), get('local seas') && 'Seas ' + get('local seas')].filter(Boolean);
+        const when = Mr.issued ? new Date(Mr.issued).toLocaleString('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+        S.push({ h: `Bahamas Met (${name})`, t: bits.join(' ') + (when ? ` Issued ${when}${now - Mr.issued > 18 * HOUR ? ', the latest they have posted' : ''}.` : '') });
+      }
+    }
   } catch (err) {}
   try { const b = await bestModel(e); if (b) S.push({ h: 'Best here lately', t: b }); } catch (err) {}
   BRIEF_SINGLE = false;

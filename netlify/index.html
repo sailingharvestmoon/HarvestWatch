@@ -386,6 +386,13 @@ table.fc td.td em { position:absolute; left:2px; top:2px; font-size:max(8px, cal
 .mf-zone > b { display:block; font-size:16px; margin-bottom:2px; } .mf-zone > .note { display:block; margin-bottom:6px; }
 .mf-p { padding:10px 0 0; border-top:1px solid var(--line); margin-top:10px; } .mf-p h4 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--accent); margin-bottom:3px; }
 .mf-p p { font-size:15px; line-height:1.45; }
+.mf-p p + p { margin-top:4px; }
+.mf-p small.note { display:block; margin:-2px 0 4px; }
+.bah-mine h4 { color:var(--ok); }
+.bah-alert { background:color-mix(in srgb, var(--bad) 14%, transparent); color:var(--ink); border-radius:10px; padding:8px 10px; margin:8px 0 2px; font-size:14px; }
+.bah-warn { background:color-mix(in srgb, var(--warn) 14%, transparent); border-radius:10px; padding:8px 10px; margin:8px 0 2px; font-size:14px; }
+.bah-more { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; }
+.bah-more summary { color:var(--accent); font-weight:600; font-size:14px; cursor:pointer; }
 .vg-leg { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 6px; }
 .vg-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px 4px 4px; border-radius:999px; background:var(--surface); border:1px solid var(--line); font-size:13px; font-weight:600; }
 .vg-chip.off { opacity:.4; } .vg-chip .mb { width:20px; height:20px; font-size:11px; }
@@ -2890,17 +2897,52 @@ function paintBrief() {
 async function loadMarine(force) {
   paintMarine();
   if (!force && BR.atM && Date.now() - BR.atM < 10 * 60000) return;
-  BR.m = await wxDoc('marine'); BR.atM = Date.now(); paintMarine();
+  [BR.m, BR.bah] = await Promise.all([wxDoc('marine'), wxDoc('bahamas')]); BR.atM = Date.now(); paintMarine();
+}
+// The Bahamas Department of Meteorology's own forecasts (met.gov.bs, fetched
+// hourly by the weather worker): the four regions it forecasts for, by position.
+const inBahamas = (lat, lon) => lat > 20.5 && lat < 27.6 && lon > -80.6 && lon < -72.4;
+function bahRegionFor(lat, lon) {
+  if (lat >= 25.9 || (lat >= 25.3 && lon < -78.8)) return 'Northern Bahamas';
+  if ((lon < -77 && lat >= 23.5) || lat >= 24.75) return 'Northwest Bahamas';
+  return lat >= 22.9 ? 'Central Bahamas' : 'Southeast Bahamas';
+}
+const bahWhen = ms => new Date(ms).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+function bahHtml(B, here, open) {
+  const Mr = B.marine, Pb = B.pub, mine = here ? bahRegionFor(here.lat, here.lon) : '';
+  if (!Mr && !Pb) return '';
+  const old = Mr && Mr.issued && Date.now() - Mr.issued > 18 * 3600000;
+  const regions = Mr ? [...Mr.regions].sort((a, b) => (b.name === mine) - (a.name === mine)) : [];
+  const reg = r => `<div class="mf-p${r.name === mine ? ' bah-mine' : ''}"><h4>${esc(r.name)}${r.name === mine ? ' · you are here' : ''}</h4><small class="note">${esc(r.incl)}</small>`
+    + r.parts.map(([k, t]) => `<p><b>${esc(k)}:</b> ${esc(t)}</p>`).join('') + '</div>';
+  const pubR = Pb && Pb.regions.find(r => r.name === mine);
+  let h = `<div class="card pad mf-zone"><b>Marine forecast for the Bahamas</b><span class="note"${old ? ' style="color:var(--warn)"' : ''}>${Mr && Mr.issued ? `Issued ${bahWhen(Mr.issued)} (${ago(Mr.issued)})` : 'Issue time not given'}${Mr && Mr.next ? ` · next due ${esc(Mr.next)}` : ''}${old ? ' · the department hasn’t posted a newer one' : ''}</span>`;
+  for (const a of B.alerts || []) h += `<div class="bah-alert"><b>${esc(a.title || 'Alert')}</b>${a.text ? ' ' + esc(a.text) : ''}</div>`;
+  for (const w of (Mr && Mr.warnings) || []) h += `<div class="bah-warn">${esc(w)}</div>`;
+  h += (open ? regions : regions.slice(0, 1)).map(reg).join('');
+  if (!open && regions.length > 1) h += `<details class="bah-more"><summary>The other ${regions.length - 1} regions</summary>${regions.slice(1).map(reg).join('')}</details>`;
+  if (Mr && Mr.days && Mr.days.length) h += Mr.days.map(d => `<div class="mf-p"><h4>${esc(new Date(d.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' }))}${d.summary ? ' · ' + esc(d.summary) : ''}</h4>`
+    + (d.advisory ? `<p><b>Advisory:</b> ${esc(d.advisory)}</p>` : '') + (d.winds ? `<p><b>Winds:</b> ${esc(d.winds).replace(/\n/g, '<br>')}</p>` : '')
+    + (d.seas ? `<p><b>Seas:</b> ${esc(d.seas).replace(/\n/g, '<br>')}</p>` : '') + (d.weather ? `<p><b>Weather:</b> ${esc(d.weather)}</p>` : '') + '</div>').join('');
+  if (Mr && Mr.situation) h += `<div class="mf-p"><h4>Situation</h4><p>${esc(Mr.situation)}</p></div>`;
+  if (Mr && Mr.outlook) h += `<div class="mf-p"><h4>Outlook</h4><p>${esc(Mr.outlook)}</p></div>`;
+  if (Mr && Mr.tropical) h += `<div class="mf-p"><h4>Tropics</h4><p>${esc(Mr.tropical)}</p></div>`;
+  if (pubR) h += `<div class="mf-p"><h4>Public forecast · ${esc(pubR.name)}</h4><p>${esc([pubR.sky, pubR.rain, pubR.winds].filter(Boolean).join(' '))}${pubR.max ? ` ${pubR.min ? pubR.min + '–' : ''}${pubR.max}°F.` : ''}</p>`
+    + `<small class="note">Issued ${Pb.issued ? bahWhen(Pb.issued) : '—'}</small></div>`;
+  return h + `<p class="note" style="margin-top:10px">From the Bahamas Department of Meteorology (<a href="https://met.gov.bs/forecasts" target="_blank" rel="noopener">met.gov.bs</a>), checked hourly (fetched ${ago(B.at)}).</p></div>`;
 }
 function paintMarine() {
   const el = $('mfBox'); if (!el) return;
-  const M = BR.m;
+  const M = BR.m, B = BR.bah;
   if (!BR.atM) { el.innerHTML = '<p class="note" style="padding:16px 4px">Loading…</p>'; return; }
-  if (!M || !M.zones || !M.zones.length) { el.innerHTML = '<div class="card pad"><p class="note">No marine forecast yet. The weather worker fetches the NWS forecast for the boat\'s marine zone every 3 hours.</p></div>'; return; }
-  el.innerHTML = M.zones.map(z => `<div class="section-title">${z.type === 'offshore' ? 'Offshore waters' : 'Coastal waters'} · ${esc(z.id)}</div>`
+  const tg = forecastTarget(), bp = fcPosition(), here = tg && inBahamas(tg.lat, tg.lon) ? tg : bp && inBahamas(bp.lat, bp.lon) ? bp : null;
+  const bah = B ? `<div class="section-title">Bahamas Met${here ? ' · ' + bahRegionFor(here.lat, here.lon) : ''}</div>` + bahHtml(B, here, false) : '';
+  if (!M || !M.zones || !M.zones.length) { el.innerHTML = (here ? bah : '') + '<div class="card pad"><p class="note">No NWS marine forecast yet. The weather worker fetches the forecast for the boat\'s marine zone every 3 hours.</p></div>' + (here ? '' : bah); return; }
+  el.innerHTML = (here ? bah : '') + M.zones.map(z => `<div class="section-title">${z.type === 'offshore' ? 'Offshore waters' : 'Coastal waters'} · ${esc(z.id)}</div>`
     + `<div class="card pad mf-zone"><b>${esc(z.name)}</b><span class="note">${z.updated ? 'Issued ' + esc(isNaN(Date.parse(z.updated)) ? z.updated : new Date(z.updated).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + ' · ' : ''}NOAA / National Weather Service</span>`
     + z.periods.map(x => `<div class="mf-p"><h4>${esc(x.name)}</h4><p>${esc(x.text)}</p></div>`).join('') + '</div>').join('')
-    + `<p class="note" style="margin:10px 4px 0">The official forecast for the marine zone the boat is in, checked every 3 hours (fetched ${ago(M.at)}). It is what NOAA broadcasts on VHF and NAVTEX.</p>`;
+    + `<p class="note" style="margin:10px 4px 0">The official forecast for the marine zone the boat is in, checked every 3 hours (fetched ${ago(M.at)}). It is what NOAA broadcasts on VHF and NAVTEX.</p>`
+    + (here ? '' : bah);
 }
 
 // ═══ GRAPHS: every model as lines ══════════════════════════════════
