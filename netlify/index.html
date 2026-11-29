@@ -422,6 +422,9 @@ table.fc td.td em { position:absolute; left:2px; top:2px; font-size:max(8px, cal
 .dash-warn b { color:var(--warn); font-weight:700; }
 .dash-calm { font-size:12.5px; color:var(--muted); margin-bottom:10px; }
 .dash-note { font-size:12.5px; color:var(--warn); margin-bottom:10px; }
+.dash-run { font-size:12px; color:var(--muted); margin:-4px 2px 8px; }
+.dash-run.warn { color:var(--warn); }
+.fc-mlab.stale small { color:var(--warn); }
 .dash-periods { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); margin:0 -8px; }
 .dash-p { padding:2px 6px; text-align:center; border-left:1px solid var(--line); }
 .dash-p:first-child { border-left:0; }
@@ -2681,7 +2684,7 @@ function paintForecast() {
       body += `<tr class="cat catopen"><th class="fc-lab">${lab(cat, true)}</th>${cols.map((_, k) => `<td class="${nightCls[k]} e"></td>`).join('')}</tr>`;
       for (const m of shown) {
         const r = FC.models[m.id];
-        const chip = `<span class="fc-mlab" onclick="toast('${esc(m.info).replace(/'/g, '&#39;')}${r && !r.ok ? ' — ' + esc(r.err || 'unavailable') : ''}', 4500)"><small>${m.label}</small>${mBadge(m, m.id === primary)}</span>`;
+        const chip = `<span class="fc-mlab${r && r.stale ? ' stale' : ''}" onclick="mTip('${m.id}')"><small>${m.label}</small>${mBadge(m, m.id === primary)}</span>`;
         body += rowHtml(chip, i => (r && r.ok) ? safeCell(cat, r.h, i) : { t: '' }, 'model' + (cat.strip ? ' strip' : ''));
       }
     }
@@ -2698,7 +2701,9 @@ function paintForecast() {
   const moved = PL.loaded && haversine(tgt.lat, tgt.lon, FC.lat, FC.lon) > 5 * 1852;
   const waiting = moved || (FC_REQ > FC.at && Date.now() - FC_REQ < 10 * 60000);
   meta.innerHTML = `${fcLoading ? 'Reading… · ' : ''}${moved ? `<b style="color:var(--warn)">Updating for ${esc(tgt.name || 'the boat')} — showing the previous spot</b> · ` : waiting ? '<b>Fresh forecast requested</b> · ' : ''}Updated ${ago(FC.at)} for ${FC.place ? esc(FC.place) + ' · ' : 'the boat · '} ${fmtCoord(FC.lat, true)} ${fmtCoord(FC.lon, false)}`
-    + (failed.length ? ` · <span style="color:var(--warn)">not available here: ${failed.join(', ')}</span>` : '')
+    + (pm && FC.models[pm.id] && FC.models[pm.id].run ? ` · ${esc(pm.label)} ${esc(mRunTxt(pm.id, true))}` : '')
+    + (failed.length ? ` · <span style="color:var(--warn)">not available: ${failed.join(', ')}</span>` : '')
+    + (shown.some(m => m !== pm && FC.models[m.id] && FC.models[m.id].stale) ? ` · <span style="color:var(--warn)">older copy: ${shown.filter(m => m !== pm && FC.models[m.id] && FC.models[m.id].stale).map(m => m.label).join(', ')}</span>` : '')
     + ` · <a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:inherit">Open-Meteo</a>`;
   if ($('fcSet').classList.contains('open')) paintFcSet();
   paintDash();
@@ -2721,13 +2726,41 @@ function fcShowModel(id, on) {
   saveFcu(); paintForecast(); paintFcSet();
 }
 function fcSetMain(id) { FCU.primary = id; FCU.hide = FCU.hide.filter(x => x !== id); saveFcu(); paintForecast(); paintFcSet(); }
+// When each model's forecast was made: Open-Meteo's run times, fetched by the
+// weather worker with every forecast. "12z run · out 6:37 PM, 5h ago · next
+// about 12:40 AM". Also says when the worker's last try failed and an older
+// copy is showing, and when a model has stopped updating altogether.
+const mrHM = ms => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+function mStopped(id) {
+  const r = FC && FC.models && FC.models[id], R = r && r.run;
+  return !!(R && R.run && ((R.end && R.end < Date.now()) || (R.every && R.out && Date.now() - R.out > Math.max(3 * R.every * 1000, 36 * 3600000))));
+}
+function mRunTxt(id, short) {
+  const r = FC && FC.models && FC.models[id]; if (!r) return '';
+  const R = r.run, parts = [];
+  if (R && R.run) {
+    const d = new Date(R.run), z = String(d.getUTCHours()).padStart(2, '0') + 'z';
+    if (mStopped(id)) return `No new run since ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}: it has stopped updating`;
+    const day = new Date().toISOString().slice(0, 10) === d.toISOString().slice(0, 10) ? '' : d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }) + ' ';
+    parts.push(`${day}${z} run · out ${short ? ago(R.out || R.run) : mrHM(R.out) + ', ' + ago(R.out)}`);
+    if (!short && R.every && R.out) { const nx = R.out + R.every * 1000; if (nx > Date.now()) parts.push(`next about ${mrHM(nx)}`); }
+  }
+  if (r.stale) parts.push(short ? `older copy from ${mrHM(r.got)} (update failed)` : `last update failed (${r.stale}), showing the copy from ${mrHM(r.got)}`);
+  return parts.join(' · ');
+}
+function mTip(id) {
+  const m = MODELS.find(x => x.id === id) || {}, r = FC && FC.models[id];
+  toast([m.info, mRunTxt(id), r && !r.ok ? (r.err || 'unavailable') : ''].filter(Boolean).join(' — '), 6000);
+}
 function paintFcSet() {
   const all = FC_CATS.filter(c => !c.single).every(c => FCU.open[c.id]);
   $('fcSetBody').innerHTML = `
     <div class="section-title" style="margin-top:4px">Models in the table</div>
     <div class="list">${MODELS.map(m => {
       const r = FC && FC.models[m.id], on = !FCU.hide.includes(m.id), off = FC && (!r || !r.ok);
-      return `<div class="row fcs-row">${mBadge(m, FCU.primary === m.id)}<div class="txt"><b>${m.label}${off ? ' <small style="color:var(--warn)">· not available here</small>' : ''}</b><small>${esc(m.info)}</small></div>`
+      const why = !off ? (r && r.stale ? 'older copy' : '') : mStopped(m.id) ? 'stopped' : r && r.err === 'no coverage here' ? 'not available here' : 'didn’t update';
+      const run = mRunTxt(m.id);
+      return `<div class="row fcs-row">${mBadge(m, FCU.primary === m.id)}<div class="txt"><b>${m.label}${why ? ` <small style="color:var(--warn)">· ${why}</small>` : ''}</b><small style="white-space:normal">${esc(run || m.info)}</small></div>`
         + `<button class="fcs-main${FCU.primary === m.id ? ' on' : ''}" onclick="fcSetMain('${m.id}')">${FCU.primary === m.id ? 'Main' : 'Make main'}</button>`
         + `<label class="switch"><input type="checkbox" ${on ? 'checked' : ''} onchange="fcShowModel('${m.id}', this.checked)"><span></span></label></div>`;
     }).join('')}</div>
@@ -3206,7 +3239,9 @@ function paintDash() {
 
   // warnings, then now and the next two parts of the day
   const warn = dashWarnings(S, next48, today);
-  let html = S.missing ? `<div class="dash-note">${esc((MODELS.find(m => m.id === FCU.dash) || {}).label || FCU.dash)} isn't available here, so this is ${esc(S.label)}.</div>` : '';
+  const runTxt = S.id !== 'avg' ? mRunTxt(S.id, true) : '';
+  let html = runTxt ? `<div class="dash-run${FC.models[S.id] && FC.models[S.id].stale ? ' warn' : ''}">${esc(S.label.split(',')[0])} · ${esc(runTxt)}</div>` : '';
+  html += S.missing ? `<div class="dash-note">${esc((MODELS.find(m => m.id === FCU.dash) || {}).label || FCU.dash)} isn't available here, so this is ${esc(S.label)}.</div>` : '';
   html += warn.length ? `<div class="dash-warn">${warn.map(x => `<div>${x}</div>`).join('')}</div>` : '<div class="dash-calm">No warnings in the next 48 hours.</div>';
   html += '<div class="dash-periods">' + dashPeriods(now).map(p => {
     const x = dashSum(S, p.idx, wave);

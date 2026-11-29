@@ -482,10 +482,45 @@ async function jobWx(e, st) {
 
 // ═══ JOB: 7-model point forecast ══════════════════════════════════
 const round = (a, nd) => (a || []).map(v => v === null || v === undefined ? null : nd ? Math.round(v * 10 ** nd) / 10 ** nd : Math.round(v));
-async function omJson(url) {
-  const r = await fetch(url); const j = await r.json().catch(() => null);
-  if (!r.ok || !j || j.error) throw new Error((j && j.reason) || 'HTTP ' + r.status);
-  return j;
+// Open-Meteo's free API refuses "Too many concurrent requests" per address,
+// and a Cloudflare worker shares its address with others - which is why
+// ECMWF (or any model) sometimes came back unavailable. So: at most two
+// requests at a time (omPool), and a refusal or a server error is waited
+// out and asked again; a plain "no" (bad model, no data) is not.
+const pause = ms => new Promise(res => setTimeout(res, ms));
+async function omJson(url, tries = 4) {
+  let last;
+  for (let k = 0; k < tries; k++) {
+    let again = true;
+    try {
+      const r = await fetch(url); const j = await r.json().catch(() => null);
+      if (r.ok && j && !j.error) return j;
+      last = new Error((j && j.reason) || 'HTTP ' + r.status);
+      again = r.status === 429 || r.status >= 500 || /concurrent|too many|limit|timeout/i.test(last.message);
+    } catch (err) { last = err; }               // network trouble: worth another go
+    if (!again || /daily api request limit/i.test(last.message)) break;
+    if (k < tries - 1) await pause(2000 * (k + 1) + Math.random() * 1500);
+  }
+  throw last;
+}
+async function omPool(tasks, size = 2) {        // run async functions, `size` at a time, results in order
+  const out = new Array(tasks.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, tasks.length) }, async () => {
+    while (next < tasks.length) { const i = next++; try { out[i] = await tasks[i](); } catch (err) { out[i] = null; } }
+  }));
+  return out;
+}
+// Each feed's run times, from Open-Meteo's own metadata (the API name and the
+// data name differ). Shown in the app as "ECMWF 12z run, out 18:37".
+const OM_META = { ecmwf_ifs: 'ecmwf_ifs', ecmwf_ifs025: 'ecmwf_ifs025', gfs_global: 'ncep_gfs013', gfs_seamless: 'ncep_gfs013',
+  ukmo_global_deterministic_10km: 'ukmo_global_deterministic_10km', ukmo_seamless: 'ukmo_global_deterministic_10km',
+  icon_global: 'dwd_icon', icon_seamless: 'dwd_icon', ncep_nam_conus: 'ncep_nam_conus', ncep_hrrr_conus: 'ncep_hrrr_conus',
+  gfs_hrrr: 'ncep_hrrr_conus', ecmwf_aifs025_single: 'ecmwf_aifs025_single', ecmwf_aifs025: 'ecmwf_aifs025_single' };
+async function omRun(api) {
+  const name = OM_META[api]; if (!name) return null;
+  const j = await omJson(`https://api.open-meteo.com/data/${name}/static/meta.json`, 2);
+  const t = j && j.last_run_initialisation_time;
+  return t ? { run: t * 1000, out: (j.last_run_availability_time || 0) * 1000, every: j.update_interval_seconds || 0, end: (j.data_end_time || 0) * 1000 } : null;
 }
 // Each model's feeds are tried in order until one has wind in it. An answer
 // with no wind at all (Open-Meteo sometimes gives AIFS like that, all nulls)
@@ -495,7 +530,7 @@ async function omJson(url) {
 async function fcModel(apis, lat, lon) {
   let last = 'failed', empty = null;
   for (const name of apis) {
-    for (let k = 0; k < 2; k++) {
+    for (let k = 0; k < 1; k++) {               // omJson does the asking again
       try {
         const j = await omJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}`
           + `&hourly=${FC_VARS.join(',')}&daily=sunrise,sunset&models=${name}&wind_speed_unit=kn&temperature_unit=fahrenheit&cell_selection=sea`
@@ -511,27 +546,55 @@ async function fcModel(apis, lat, lon) {
 }
 async function jobForecast(e, st) {
   const p = await forecastPosition(e);
-  const [res, marine, uvj] = await Promise.all([
-    Promise.all(FC_MODELS.map(([, apis]) => fcModel(apis, p.lat, p.lon))),
-    omJson(`https://marine-api.open-meteo.com/v1/marine?latitude=${p.lat.toFixed(4)}&longitude=${p.lon.toFixed(4)}`
-      + `&hourly=wave_height,wave_direction,wave_period&length_unit=imperial&timezone=auto&forecast_days=${FC_DAYS}`).catch(() => null),
+  const got = await omPool([
+    ...FC_MODELS.map(([, apis]) => () => fcModel(apis, p.lat, p.lon)),
+    () => omJson(`https://marine-api.open-meteo.com/v1/marine?latitude=${p.lat.toFixed(4)}&longitude=${p.lon.toFixed(4)}`
+      + `&hourly=wave_height,wave_direction,wave_period&length_unit=imperial&timezone=auto&forecast_days=${FC_DAYS}`),
     // UV index for the table's UV row: one request, Open-Meteo's own best model
     // (asked separately so a model without UV can't fail the wind request).
-    omJson(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(4)}&longitude=${p.lon.toFixed(4)}`
-      + `&hourly=uv_index&timezone=auto&forecast_days=${FC_DAYS}`).catch(() => null)
+    () => omJson(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(4)}&longitude=${p.lon.toFixed(4)}`
+      + `&hourly=uv_index&timezone=auto&forecast_days=${FC_DAYS}`)
   ]);
+  const res = got.slice(0, FC_MODELS.length).map(r => r || { j: null, meta: { ok: false, err: 'failed' } });
+  const [marine, uvj] = got.slice(FC_MODELS.length);
   const base = res.find(r => r.j && r.j.hourly && r.j.hourly.time);
   if (!base) { await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastFc: Date.now() - (FC_EVERY_MIN - 10) * 60000 }, true); return { ok: false, note: 'no model answered' }; }
-  const T = base.j.hourly.time, models = {};
+  const T = base.j.hourly.time, models = {}, now0 = Date.now();
   FC_MODELS.forEach(([id], i) => {
     const { j, meta } = res[i];
     if (j && j.hourly) {
       const h = j.hourly, idx = new Map((h.time || []).map((t, k) => [t, k]));
       meta.h = {};
       for (const v of FC_VARS) meta.h[v] = round(T.map(t => { const k = idx.get(t); return k === undefined || !h[v] ? null : h[v][k]; }), FC_ROUND[v] || 0);
+      if (meta.ok) meta.got = now0;
     }
     models[id] = meta;
   });
+  // A model that failed this time keeps its last good forecast (up to 12 h
+  // old, same spot), marked stale with when it was fetched, rather than
+  // going blank. The app says so.
+  const failed = FC_MODELS.map(([id]) => id).filter(id => !models[id].ok);
+  let kept = [];
+  if (failed.length) {
+    try {
+      const prev = parse(str((await fsGet(e, `weather/${e.VESSEL_ID}-forecast`) || {}).data), null);
+      const near = prev && prev.lat != null && Math.abs(prev.lat - p.lat) < 0.15 && Math.abs(prev.lon - p.lon) < 0.15;
+      if (near && Array.isArray(prev.time)) {
+        const pix = new Map(prev.time.map((t, k) => [t, k]));
+        for (const id of failed) {
+          const pm = prev.models && prev.models[id], when = pm && (pm.got || prev.at);
+          if (!pm || !pm.ok || !pm.h || !when || now0 - when > 12 * HOUR) continue;
+          const h = {};
+          for (const v of FC_VARS) h[v] = T.map(t => { const k = pix.get(t); return k === undefined || !pm.h[v] ? null : pm.h[v][k]; });
+          models[id] = { api: pm.api, ok: true, h, got: when, stale: models[id].err || 'failed', run: pm.run };
+          kept.push(id);
+        }
+      }
+    } catch (err) {}
+  }
+  // each model's run times (small requests, after the forecasts themselves)
+  const runs = await omPool(FC_MODELS.map(([id]) => () => models[id].api && !models[id].stale ? omRun(models[id].api) : Promise.resolve(null)));
+  FC_MODELS.forEach(([id], i) => { if (runs[i]) models[id].run = runs[i]; });
   let mar = null;
   if (marine && marine.hourly && marine.hourly.time) {
     const m = marine.hourly;
@@ -555,7 +618,8 @@ async function jobForecast(e, st) {
   try { warn = await forecastWarnings(e, st, data); } catch (err) { warn = 'failed: ' + String(err.message || err).slice(0, 120); }
   let brief = null;
   try { brief = await writeBriefing(e, data); } catch (err) { brief = 'failed: ' + String(err.message || err).slice(0, 120); }
-  return { ok: true, models: Object.fromEntries(Object.entries(models).map(([k, v]) => [k, v.ok ? v.api : v.err])), history: hist, warnings: warn, briefing: brief };
+  return { ok: true, models: Object.fromEntries(Object.entries(models).map(([k, v]) => [k, v.stale ? `kept from ${new Date(v.got).toISOString().slice(11, 16)}Z (${v.stale})` : v.ok ? `${v.api}${v.run ? ' run ' + new Date(v.run.run).toISOString().slice(5, 13) + 'z' : ''}` : v.err])),
+           history: hist, warnings: warn, briefing: brief };
 }
 
 // ═══ VALIDATION: what each model said vs what the boat measured ═══
@@ -574,7 +638,7 @@ async function recordForecast(e, data) {
     const i = idx[at]; if (i === undefined) return null;
     const m = {};
     for (const [id, r] of Object.entries(data.models)) {
-      if (!r.ok || !r.h) continue;
+      if (!r.ok || !r.h || r.stale) continue;     // an old copy isn't this hour's forecast
       const ws = r.h.wind_speed_10m[i], wg = r.h.wind_gusts_10m[i], wd = r.h.wind_direction_10m[i];
       if (ws !== null && ws !== undefined) m[id] = [ws, wg === undefined ? null : wg, wd === undefined ? null : wd];
     }
@@ -1343,6 +1407,9 @@ async function writeBriefing(e, data) {
     else if (best && okIds.includes(best)) { only = best; label = `${names[best] || best}, best here lately`; }
     else { only = okIds.includes('ecmwf') ? 'ecmwf' : okIds[0]; label = names[only] || only; }
     if (pick !== 'best' && !okIds.includes(pick)) label += ` (${names[pick] || pick} not available)`;
+    const M = data.models[only] || {};
+    if (M.run && M.run.run) label += `, ${String(new Date(M.run.run).getUTCHours()).padStart(2, '0')}z run`;
+    if (M.stale) label += ' (older copy: the last update failed)';
   }
   BRIEF_SINGLE = !!only;
   const H = consensus(data, only), now = Date.now(), tz = data.tzName || 'UTC';
