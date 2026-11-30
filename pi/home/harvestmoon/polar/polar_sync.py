@@ -59,7 +59,7 @@ VESSEL_ID = os.environ.get("VESSEL_ID", "harvest-moon").strip()
 FS = "https://firestore.googleapis.com/v1/projects/{}/databases/(default)/documents".format(PROJECT_ID)
 PERCENTILE = 70
 DAILY_HOUR = 4
-BUILD_VERSION = 2          # bump when polar_build.py changes how it reads the logs: rebuilds at once
+BUILD_VERSION = 3          # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):
@@ -74,6 +74,7 @@ class PolarSync:
         self.out = os.path.join(folder, "polar_build.log")
         self.cfg_path = os.path.join(folder, "polar_cfg.json")
         self.days_dir = os.path.join(folder, "polar_days")
+        self.cache = os.path.join(folder, "polar_cache")
         self.state_path = os.path.join(folder, "polar_sync.json")
         self.upload = upload
         self.want = threading.Event()
@@ -177,10 +178,10 @@ class PolarSync:
                        "cuts": rng(self.st.get("cuts", "")), "keeps": rng(self.st.get("keeps", ""))}, fh)
         cmd = [sys.executable, os.path.join(HERE, "polar_build.py"), "--log-dir", self.log_dir,
                "--out", self.pol, "--json", self.json, "--percentile", str(PERCENTILE),
-               "--cfg", self.cfg_path, "--days-dir", self.days_dir]
+               "--cfg", self.cfg_path, "--days-dir", self.days_dir, "--cache", self.cache]
         try:
             with open(self.out, "w") as fh:
-                r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=1800,
+                r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=3600,
                                    preexec_fn=lambda: os.nice(19))
             self.st["built"] = time.time()
             self.st["version"] = BUILD_VERSION
@@ -193,7 +194,11 @@ class PolarSync:
             except (OSError, ValueError):
                 log("build finished with code {}, no polar.json".format(r.returncode))
         except subprocess.TimeoutExpired:
-            log("build took too long - stopped")
+            # Don't start straight over: wait for the next trip, the next day or the app.
+            self.st["built"] = time.time()
+            self.st["version"] = BUILD_VERSION
+            self._save()
+            log("build took over an hour - stopped; trying again tomorrow or when asked")
 
     def _patch(self, path, data):
         body = json.dumps({"fields": {"data": {"stringValue": data},
