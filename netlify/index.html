@@ -320,7 +320,15 @@ table.fc td.e { color:var(--faint); }
 table.fc td small { display:block; font-size:max(7px, calc(var(--fcf,13.5px) * .74)); line-height:1.1; font-weight:600; opacity:.9; }
 table.fc tr.tall td { height:calc(var(--fch,32px) * 1.62); line-height:1.15; }
 table.fc tr.fc-day th { height:22px; font-size:12px; text-align:left; font-weight:700; color:var(--ink); }
-table.fc tr.fc-day th span { position:absolute; left:4px; top:4px; white-space:nowrap; z-index:1; }
+table.fc tr.fc-day th span { position:absolute; left:4px; top:4px; white-space:nowrap; z-index:2; }
+table.fc tr.fc-day th span.stuck { background:var(--surface); padding:0 4px; margin-left:-4px; border-radius:4px; }
+/* zoomed right out: colours only - numbers, letters and icons hidden, hours every 6 */
+.fc-tiny table.fc td { font-size:0 !important; }   /* !important: some rows size their text inline */
+.fc-tiny table.fc td * { font-size:0 !important; }
+.fc-tiny table.fc td small, .fc-tiny table.fc td .fc-dirtxt, .fc-tiny table.fc td svg, .fc-tiny table.fc td img { display:none; }
+.fc-tiny table.fc tr.fc-hr th:not(.h6) { font-size:0; }
+.fc-tiny table.fc tr.fc-hr th.h6 { font-size:9px; overflow:visible; text-align:left; }
+.fc-tiny table.fc tr.fc-day th .sunm { display:none; }
 table.fc tr.fc-hr th { height:22px; font-size:max(9px, calc(var(--fcf,13.5px) * .81)); color:var(--muted); font-weight:500; }
 table.fc .dstart { border-left:1.5px solid var(--muted); }
 table.fc td.n:not([style*="background"]) { box-shadow:inset 0 0 0 999px rgba(10,20,40,.06); }
@@ -2676,7 +2684,7 @@ function paintForecast() {
     const dd = new Date(d + 'T12:00');
     const lbl = newDay ? dd.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + dd.getDate() : '';
     head1 += `<th class="${newDay ? 'dstart' : ''}${nightCls[k]}">${lbl ? `<span>${lbl}</span>` : ''}${sm ? `<em class="sunm">${SUN}${sm.t}</em>` : ''}</th>`;
-    head2 += `<th class="${newDay ? 'dstart' : ''}${sm ? ' sunl' : ''}${nightCls[k]}">${t.slice(11, 13)}</th>`;
+    head2 += `<th class="${newDay ? 'dstart' : ''}${sm ? ' sunl' : ''}${+t.slice(11, 13) % 6 === 0 ? ' h6' : ''}${nightCls[k]}">${t.slice(11, 13)}</th>`;
   });
   let body = '';
   const shown = MODELS.filter(m => !FCU.hide.includes(m.id));
@@ -2851,10 +2859,11 @@ function paintFcSet() {
 // Shrinks every column and row together, PredictWind-style, so more hours
 // and more models fit on the screen. The hour under the fingers (or the
 // first hour showing, for the buttons) stays put.
-const FCZ_MIN = .42, FCZ_MAX = 1.25;
+const FCZ_MIN = .12, FCZ_MAX = 1.25, FCZ_TINY = .36;   // under FCZ_TINY: colours only, like PredictWind zoomed right out
 function fcZoomVars(s) {
-  return { '--fcw': Math.max(15, 38 * s).toFixed(1) + 'px', '--fch': Math.max(18, 32 * s).toFixed(1) + 'px',
-           '--fcf': Math.max(8, 13.5 * s).toFixed(1) + 'px', '--fcp': s < .7 ? '1px' : '2px',
+  const tiny = s < FCZ_TINY;
+  return { '--fcw': (tiny ? Math.max(4, 38 * s) : Math.max(15, 38 * s)).toFixed(1) + 'px', '--fch': (tiny ? Math.max(12, 40 * s) : Math.max(18, 32 * s)).toFixed(1) + 'px',
+           '--fcf': Math.max(8, 13.5 * s).toFixed(1) + 'px', '--fcp': tiny ? '0px' : s < .7 ? '1px' : '2px',
            '--fcl': Math.round(Math.max(92, 122 * Math.min(1, s))) + 'px' };
 }
 function fcApplyZoom(s, ax) {
@@ -2866,6 +2875,8 @@ function fcApplyZoom(s, ax) {
   const hour = (box.scrollLeft + ax - l0) / c0;
   for (const [k, v] of Object.entries(fcZoomVars(s))) box.style.setProperty(k, v);
   box.classList.toggle('small', s < .72);
+  box.classList.toggle('fc-tiny', s < FCZ_TINY);
+  const pinIn = $('fcPinIn'); if (pinIn) pinIn.classList.toggle('fc-tiny', s < FCZ_TINY);
   FCU.zoom = s;
   const lab1 = box.querySelector('th.fc-lab'), cell1 = box.querySelector('tr.fc-hr th:nth-child(2)');
   const l1 = lab1 ? lab1.offsetWidth : l0, c1 = cell1 ? cell1.offsetWidth : c0;
@@ -2874,6 +2885,23 @@ function fcApplyZoom(s, ax) {
   if (zo) zo.disabled = s <= FCZ_MIN + .001;
   if (zi) zi.disabled = s >= FCZ_MAX - .001;
   fcPinSync();
+}
+// The date stays in view at the left while you scroll through its day, then
+// the next day's pushes it off (in the table and in the frozen rows).
+function fcDayStick() {
+  for (const el of [$('fcBox'), $('fcPinIn')]) {
+    const tb = el && el.querySelector('table.fc'); if (!tb) continue;
+    // on-screen positions: they already allow for the scroll
+    const lab = tb.querySelector('tr.fc-day th.fc-lab'), x0 = lab ? lab.getBoundingClientRect().right : el.getBoundingClientRect().left;
+    const starts = [...tb.querySelectorAll('tr.fc-day th.dstart')], end = tb.getBoundingClientRect().right;
+    starts.forEach((th, j) => {
+      const sp = th.querySelector(':scope > span'); if (!sp) return;
+      const left = th.getBoundingClientRect().left, next = j + 1 < starts.length ? starts[j + 1].getBoundingClientRect().left : end;
+      const dx = Math.max(0, Math.min(x0 - left, next - left - sp.offsetWidth - 8));
+      sp.style.transform = dx > 0 ? `translateX(${dx.toFixed(1)}px)` : '';
+      sp.classList.toggle('stuck', dx > 0);
+    });
+  }
 }
 // Give the frozen rows the table's exact column widths and scroll position.
 function fcPinSync() {
@@ -2888,6 +2916,7 @@ function fcPinSync() {
   dst.style.tableLayout = 'fixed';
   dst.style.width = src.getBoundingClientRect().width.toFixed(2) + 'px';
   inn.scrollLeft = box.scrollLeft;
+  fcDayStick();
   fcPinCheck();
 }
 // Show the frozen rows once the table's own header has scrolled off the
@@ -2903,7 +2932,7 @@ function fcPinCheck() {
 (function fcPinWatch() {
   const box = $('fcBox'), view = $('view-weather'); if (!box || !view) return;
   let raf = 0;
-  box.addEventListener('scroll', () => { const inn = $('fcPinIn'); if (inn) inn.scrollLeft = box.scrollLeft; }, { passive: true });
+  box.addEventListener('scroll', () => { const inn = $('fcPinIn'); if (inn) inn.scrollLeft = box.scrollLeft; fcDayStick(); }, { passive: true });
   view.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; fcPinCheck(); }); }, { passive: true });
 })();
 function fcZoomStep(dir) { fcApplyZoom(FCU.zoom * (dir > 0 ? 1.3 : 1 / 1.3)); }
