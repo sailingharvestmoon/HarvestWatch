@@ -1190,9 +1190,12 @@ const STATIONS_EVERY_MIN = 20, MARINE_EVERY_MIN = 180, MS_TO_KN = 1.943844;
 // The official Bahamas public and marine forecasts, from the JSON the
 // department's own website reads (api/public-met/v1). They're issued about
 // twice a day; checked hourly. weather/<vessel>-bahamas.
+// The site's pages read hazards.bahamasweather.org.bs; met.gov.bs answers the
+// same requests but was found two days behind, so both are asked and the
+// newer marine forecast wins.
 // The marine feed's region ids don't match its text, so each region is
 // named from its "(INCLUDING ...)" list instead.
-const BDM = 'https://met.gov.bs/api/public-met/v1', BAH_EVERY_MIN = 60;
+const BDM_HOSTS = ['https://hazards.bahamasweather.org.bs', 'https://met.gov.bs'], BAH_EVERY_MIN = 60;
 const BAH_REGIONS = [['Northern Bahamas', /GRAND BAHAMA|ABACO|BIMINI/i], ['Northwest Bahamas', /NEW PROVIDENCE|ANDROS|BERRY|ELEUTHERA/i],
                      ['Central Bahamas', /EXUMA|CAT ISLAND|LONG ISLAND|SAN SALVADOR/i], ['Southeast Bahamas', /INAGUA|ACKLINS|CROOKED|MAYAGUANA|RAGGED/i]];
 const bahClean = t => String(t || '').replace(/\s*BAHMET\s+\S+\s*$/i, '').replace(/\s+/g, ' ').trim();
@@ -1221,11 +1224,16 @@ function bahIssued(raw) {
 async function jobBahamas(e, st) {
   const now = Date.now();
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastBah: now }, true);
-  const [F, A] = await Promise.all([getJson(`${BDM}/forecasts`, { Accept: 'application/json' }, 1), getJson(`${BDM}/weather-alerts`, { Accept: 'application/json' }, 1).catch(() => null)]);
+  const api = (h, ep) => getJson(`${h}/api/public-met/v1/${ep}`, { Accept: 'application/json' }, 1).catch(() => null);
+  const got = await Promise.all(BDM_HOSTS.map(h => api(h, 'forecasts')));
+  const stamp = x => { const m = x && (x.marineForecast || x.marine_forecast); return m ? bahIssued(m.rawText || m.raw_text) || Date.parse(m.updatedAt || m.updated_at || '') || 1 : 0; };
+  const best = got.map((x, i) => [stamp(x), i]).sort((a, b) => b[0] - a[0])[0];
+  const F = best[0] ? got[best[1]] : null;
+  const A = await api(BDM_HOSTS[0], 'weather-alerts') || await api(BDM_HOSTS[1], 'weather-alerts');
   const M = F && (F.marineForecast || F.marine_forecast), P = F && (F.publicForecast || F.public_forecast);
   if (!M && !P) return { ok: false, note: 'no forecasts in the answer' };
   const txt = v => (Array.isArray(v) ? v : []).map(x => bahClean(typeof x === 'string' ? x : x && x.text)).filter(Boolean);
-  const out = { at: now, src: 'met.gov.bs' };
+  const out = { at: now, src: BDM_HOSTS[best[1]].replace('https://', '') };
   if (M) {
     const raw = M.rawText || M.raw_text || '';
     const nx = /NEXT SCHEDULED FORECASTS? WILL BE ISSUED AT (\d{1,2}:\d{2} ?[AP]\.? ?M\.?(?: ?E[SD]T)?)/i.exec(raw.replace(/\s+/g, ' '));
@@ -1255,7 +1263,7 @@ async function jobBahamas(e, st) {
     issued: a.issuedAt || a.issued_at || a.createdAt || a.created_at || null, until: a.expiresAt || a.expires_at || a.validUntil || a.valid_until || null,
     level: a.severity || a.level || a.category || '' });
   await fsWrite(e, `weather/${e.VESSEL_ID}-bahamas`, { data: JSON.stringify(out), updatedAt: now });
-  return { ok: true, marine: out.marine ? `${out.marine.regions.length} regions, issued ${out.marine.issued ? new Date(out.marine.issued).toISOString() : '?'}` : 'none',
+  return { ok: true, from: out.src, marine: out.marine ? `${out.marine.regions.length} regions, issued ${out.marine.issued ? new Date(out.marine.issued).toISOString() : '?'}` : 'none',
            public: out.pub ? `${out.pub.regions.length} regions` : 'none', alerts: out.alerts.length };
 }
 async function jobStations(e, st) {

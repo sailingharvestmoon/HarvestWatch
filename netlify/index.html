@@ -493,6 +493,13 @@ body.full-map .alarm-banner { top:env(safe-area-inset-top); }
 .wm-title svg { width:14px; height:14px; flex:none; }
 .wm-side { position:absolute; top:calc(env(safe-area-inset-top) + 8px); right:10px; z-index:810; width:54px; padding:12px 0 12px; border-radius:27px; display:flex; flex-direction:column; align-items:center; gap:6px; font-size:11px; font-weight:600; line-height:1.15; text-align:center; box-shadow:0 2px 10px rgba(0,0,0,.18); }
 .wm-side svg { width:26px; height:26px; }
+.wm-radar { position:absolute; left:50%; transform:translateX(-50%); top:calc(env(safe-area-inset-top) + 58px); z-index:806; display:flex; align-items:center; gap:8px; padding:5px 11px 5px 5px; max-width:calc(100% - 150px); border-radius:22px; box-shadow:0 2px 10px rgba(0,0,0,.18); white-space:nowrap; }
+.wm-radar[hidden] { display:none; }
+.wm-radar button { width:32px; height:32px; border-radius:16px; background:rgba(255,255,255,.18); color:#fff; font-size:13px; flex:none; }
+.wm-radar .t b { display:block; font-size:13px; font-weight:650; }
+.wm-radar .t small { display:block; font-size:10.5px; opacity:.8; }
+.wm-radar .k i { display:block; width:64px; height:7px; border-radius:4px; }
+.wm-radar .k small { display:flex; justify-content:space-between; gap:3px; font-size:9px; opacity:.8; margin-top:2px; }
 .wm-side .ly { font-size:20px; line-height:1; opacity:.9; }
 .wm-side .nt { font-size:9.5px; font-weight:500; opacity:.85; padding:0 3px; }
 .wm-tools { position:absolute; right:12px; top:calc(env(safe-area-inset-top) + 190px); z-index:800; display:flex; flex-direction:column; gap:10px; }
@@ -970,6 +977,7 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
           <button class="wm-round glass" id="wmSplitBtn" onclick="wmSetSplit(!WMP.split)" aria-label="Split screen"><svg viewBox="0 0 24 24"><rect x="6" y="3.5" width="12" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 12h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         </div>
         <button class="wm-title loc-title" onclick="openLoc()"><span>Boat position</span><svg viewBox="0 0 14 14"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="wm-radar glass" id="wmRadarChip" hidden></div>
         <button class="wm-side glass" id="wmBtnA" onclick="wmOpenOptions(0)"></button>
         <button class="wm-side glass" id="wmBtnB" onclick="wmOpenOptions(1)" style="display:none"></button>
         <div class="wm-tools">
@@ -3493,7 +3501,7 @@ const WM_LAYERS = [
   { id: 'temp', label: 'Air Temp', ico: '🌡', key: 'ta', unit: '°F', stops: 'temp' },
   { id: 'sst', label: 'Sea Temp', ico: '🌊', key: 'st', unit: '°F', stops: 'temp', marine: true }
 ];
-const WMP = { a: { model: 'gfs', layer: 'wind' }, b: { model: 'ecmwf', layer: 'wind' }, split: false, flow: true, speed: .5, opacity: .85, iso: true, obs: true, light: false };
+const WMP = { a: { model: 'gfs', layer: 'wind' }, b: { model: 'ecmwf', layer: 'wind' }, split: false, flow: true, speed: .5, opacity: .85, iso: true, obs: true, light: false, radar: false };
 function wmPrefsFromCfg(c) {
   const side = (v, d) => { const [m, l] = str(v).split('|'); if (MODELS.some(x => x.id === m)) d.model = m; if (WM_LAYERS.some(x => x.id === l)) d.layer = l; };
   if (c.wmA) side(c.wmA, WMP.a);
@@ -3503,11 +3511,12 @@ function wmPrefsFromCfg(c) {
   if (c.wmIso !== undefined) WMP.iso = bool(c.wmIso);
   if (c.wmObs !== undefined) WMP.obs = bool(c.wmObs);
   if (c.wmLight !== undefined) WMP.light = bool(c.wmLight);
+  if (c.wmRadar !== undefined) WMP.radar = bool(c.wmRadar);
   if (c.wmSpeed !== undefined) WMP.speed = num(c.wmSpeed) || .5;
   if (c.wmAlpha !== undefined) WMP.opacity = num(c.wmAlpha) || .85;   // (wmOpacity, the old 60% default, is no longer read)
 }
 function wmSavePrefs() {
-  writeAlarms({ wmA: fS(WMP.a.model + '|' + WMP.a.layer), wmB: fS(WMP.b.model + '|' + WMP.b.layer), wmSplit: fB(WMP.split), wmFlow: fB(WMP.flow), wmIso: fB(WMP.iso), wmObs: fB(WMP.obs), wmLight: fB(WMP.light), wmSpeed: fD(WMP.speed), wmAlpha: fD(WMP.opacity) });
+  writeAlarms({ wmA: fS(WMP.a.model + '|' + WMP.a.layer), wmB: fS(WMP.b.model + '|' + WMP.b.layer), wmSplit: fB(WMP.split), wmFlow: fB(WMP.flow), wmIso: fB(WMP.iso), wmObs: fB(WMP.obs), wmLight: fB(WMP.light), wmRadar: fB(WMP.radar), wmSpeed: fD(WMP.speed), wmAlpha: fD(WMP.opacity) });
 }
 
 // ─── colour helpers ─────────────────────────────────────────────
@@ -3733,6 +3742,7 @@ function initMaps() {
   }));
   if (window.ResizeObserver) new ResizeObserver(() => { if (WM.ready) wmLayout(); }).observe($('wmStage'));
   if (WMP.light) setTimeout(wmLightSet, 100);
+  if (WMP.radar) setTimeout(wmRadarSet, 150);
   // divider drag
   const div = $('wmDivider');
   let dragging = false;
@@ -4335,6 +4345,72 @@ function wmLightSet() {
   clearInterval(WLT.timer);
   if (WMP.light) WLT.timer = setInterval(() => { if ($('view-maps').classList.contains('active')) WM.sides.forEach(s => { if (!s.light) return; if (s.light.setParams) s.light.setParams({ _t: Date.now() }); else s.light.redraw(); }); }, 5 * 60000);
 }
+// ─── Bahamas radar ──────────────────────────────────────────────
+// The Bahamas Department of Meteorology's rain radar composite, from its own
+// map server (radars.bahamasweather.org.bs, a frame every 6 minutes, the
+// last 24 hours kept). It covers the Bahamas and the waters around them.
+// Like lightning it's "now", whatever the time bar says: the latest frame,
+// or a loop over the last hour from the ▶ on its chip. The newest frame's
+// time comes from the department's own radar list.
+const WRD = { times: [], i: -1, play: null, timer: null };
+const WRD_STEP = 6 * 60000, WRD_BOX = [[19.4, -81.5], [29.4, -70.5]];
+const WRD_COLS = ['#0055f4', '#00bacc', '#00a4a5', '#008261', '#00943a', '#00e10e', '#daff1f', '#ffbc00', '#ff9800', '#ff6c00', '#ff4e00', '#bf0135', '#8e026f', '#ff00ff'];
+async function wrdTimes() {
+  let last = 0;
+  try {
+    const r = await fetch('https://hazards.bahamasweather.org.bs/api/public-met/v1/weather-alerts', { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null, f = j && j.radar && j.radar.frames;
+    if (f && f.length) last = Date.parse(f[f.length - 1].time) || 0;
+  } catch (e) {}
+  WRD.guess = !last;
+  last = Math.floor((last || Date.now() - 12 * 60000) / WRD_STEP) * WRD_STEP;   // their frames are on the 6-minute marks
+  WRD.times = Array.from({ length: 10 }, (_, k) => last - (9 - k) * WRD_STEP);
+}
+function wrdLayer(t) {
+  return L.tileLayer.wms('https://radars.bahamasweather.org.bs/wms', { layers: 'bs:radar:correctedreflectivity', format: 'image/png', transparent: true,
+    version: '1.3.0', time: new Date(t).toISOString().replace('.000Z', 'Z'), pane: 'wmRadar', opacity: 0, bounds: L.latLngBounds(WRD_BOX), maxZoom: 19 });
+}
+function wrdClear(keep) {
+  WM.sides.forEach(s => { if (!s.radar) return; for (const [t, l] of s.radar) if (t !== keep) { s.map.removeLayer(l); s.radar.delete(t); } });
+}
+function wmRadarSet() {
+  wrdStop(); clearInterval(WRD.timer); wrdClear(null); WRD.i = -1; wrdChip();
+  if (!WMP.radar) return;
+  wrdTimes().then(() => { if (WMP.radar) wrdShow(WRD.times.length - 1); });
+  WRD.timer = setInterval(() => {
+    if (!WMP.radar || WRD.play || !$('view-maps').classList.contains('active')) return;
+    wrdTimes().then(() => { const t = WRD.times[WRD.times.length - 1]; wrdShow(WRD.times.length - 1); wrdClear(t); });
+  }, WRD_STEP);
+}
+function wrdShow(i) {
+  WRD.i = i; const t = WRD.times[i];
+  WM.sides.forEach(s => {
+    if (!s.map.getPane('wmRadar')) { const pn = s.map.createPane('wmRadar'); pn.style.zIndex = 363; pn.style.pointerEvents = 'none'; }
+    s.radar = s.radar || new Map();
+    if (!s.radar.has(t)) s.radar.set(t, wrdLayer(t).addTo(s.map));
+    for (const [k, l] of s.radar) l.setOpacity(k === t ? .8 : 0);
+  });
+  wrdChip();
+}
+function wrdPlay() {
+  if (WRD.play) { wrdStop(); wrdShow(WRD.times.length - 1); wrdClear(WRD.times[WRD.times.length - 1]); return; }
+  if (!WRD.times.length) return;
+  WM.sides.forEach(s => { s.radar = s.radar || new Map(); WRD.times.forEach(t => { if (!s.radar.has(t)) s.radar.set(t, wrdLayer(t).addTo(s.map)); }); });
+  let k = 0;
+  WRD.play = setInterval(() => { wrdShow(k); k = (k + 1) % WRD.times.length; }, 700);
+  wrdChip();
+}
+function wrdStop() { if (WRD.play) { clearInterval(WRD.play); WRD.play = null; } }
+function wrdChip() {
+  const el = $('wmRadarChip'); if (!el) return;
+  if (!WMP.radar || WRD.i < 0) { el.hidden = true; return; }
+  const t = WRD.times[WRD.i], latest = WRD.i === WRD.times.length - 1, old = Date.now() - WRD.times[WRD.times.length - 1] > 45 * 60000;
+  const when = new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  el.hidden = false;
+  el.innerHTML = `<button onclick="wrdPlay()" aria-label="${WRD.play ? 'Stop' : 'Play the last hour'}">${WRD.play ? '❚❚' : '▶'}</button>`
+    + `<span class="t"><b>Radar ${when}</b><small${old && !WRD.play ? ' style="color:#ffcf6b"' : ''}>${WRD.play ? (latest ? 'latest' : 'last hour') : WRD.guess ? 'time not confirmed' : old ? ago(t) + ': no newer frame' : ago(t)}</small></span>`
+    + `<span class="k"><i style="background:linear-gradient(90deg,${WRD_COLS.join(',')})"></i><small><span>light</span><span>heavy</span><span>storms</span></small></span>`;
+}
 // Isobars: marching squares over the screen-sampled pressure field.
 function wmContours(ctx, vals, cw, ch, B, over) {
   let lo = Infinity, hi = -Infinity; for (const v of vals) if (v === v) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
@@ -4616,6 +4692,7 @@ function wmOpenOptions(k) {
     <div class="tg"><span>Isobars<small>Pressure lines over the colours</small></span>${sw(WMP.iso, 'WMP.iso=this.checked;wmSavePrefs();wmDrawAll(false)')}</div>
     <div class="tg"><span>Observations<small>Buoys and airports: wind now, tap for detail</small></span>${sw(WMP.obs, 'WMP.obs=this.checked;wmSavePrefs();if(WMP.obs)wobLoad(true);wmDrawAll(false)')}</div>
     <div class="tg"><span>Lightning<small>Strikes in the last hour or so</small></span>${sw(WMP.light, 'WMP.light=this.checked;wmSavePrefs();wmLightSet()')}</div>
+    <div class="tg"><span>Bahamas radar<small>Bahamas Met rain radar, the latest frame or the last hour; the Bahamas and nearby waters only</small></span>${sw(WMP.radar, 'WMP.radar=this.checked;wmSavePrefs();wmRadarSet()')}</div>
     <div class="tg"><span>Animated flow<small>Moving streaks on wind, gust, waves and currents</small></span>${sw(WMP.flow, 'WMP.flow=this.checked;wmSavePrefs();wmDrawAll(true)')}</div>
     <div class="wm-h">Display</div>
     <div class="tg" style="padding-top:0"><span>Colour strength</span><span id="wmOpVal">${Math.round(WMP.opacity * 100)}%</span></div>
