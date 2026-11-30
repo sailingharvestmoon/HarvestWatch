@@ -337,7 +337,8 @@ table.fc tr.cat th .mchip.sm { pointer-events:none; position:absolute; right:22p
 /* zoomed out: the coloured edge already marks the main model, so drop its chip */
 .fc-wrap.small tr.cat th .mchip.sm { display:none; }
 .fc-wrap .mchip.sm { font-size:max(8px, calc(var(--fcf,13.5px) * .78)); padding:max(1px, calc(var(--fcf,13.5px) * .22)) max(4px, calc(var(--fcf,13.5px) * .52)); }
-.fc-dirarr { display:inline-block; font-weight:700; }
+.fc-dirtxt { display:inline-block; white-space:nowrap; }
+#fcBox.small .fc-dirtxt { transform:scaleX(.78); letter-spacing:-.03em; margin:0 -3px; }   /* zoomed out: narrow columns, squeezed letters */
 /* PredictWind's table look */
 .fc-cat .fci, .fc-pinlab .fci { width:18px; height:18px; flex:none; color:var(--accent); }
 .fc-cat { flex-direction:row !important; align-items:center !important; gap:7px; border-left:4px solid var(--edge, transparent); padding-left:5px; margin-left:-10px; }
@@ -2621,8 +2622,7 @@ const FC_CATS = [
   { id: 'warn', ico: 'warn', label: 'Warnings', sub: '', single: true },
   { id: 'wind', ico: 'wind', label: 'Speed', sub: 'knots', cell: (h, i) => num2(h.wind_speed_10m[i], windBand) },
   { id: 'dir', ico: 'dir', label: 'Direction', sub: 'true, from', cell: (h, i) => { const v = h.wind_direction_10m[i]; return v === null ? { t: '' }
-      : FCU.zoom < .72 ? { t: `<span class="fc-dirarr" style="transform:rotate(${Math.round(v)}deg)">↓</span>`, title: compass(v) + ' · ' + Math.round(v) + '°' }
-      : { t: compass(v), title: Math.round(v) + '°' }; } },
+      : { t: `<span class="fc-dirtxt">${compass(v)}</span>`, title: Math.round(v) + '°' }; } },
   { id: 'gust', ico: 'gust', label: 'Gusts', sub: 'knots', cell: (h, i) => num2(h.wind_gusts_10m[i], windBand) },
   { id: 'rain', ico: 'rain', label: 'Rainfall', sub: 'mm/hr', cell: (h, i) => { const v = h.precipitation[i]; return { t: v && v >= .1 ? (v < 10 ? v.toFixed(1) : Math.round(v)) : '', bg: rainBg(v), fg: v >= 4 ? '#fff' : '' }; } },
   { id: 'cape', ico: 'cape', label: 'CAPE', sub: 'kJ/kg', cell: (h, i) => { const v = h.cape ? h.cape[i] : null; return { t: v && v >= 100 ? (v / 1000).toFixed(1) : '', bg: capeBg(v), title: v ? Math.round(v) + ' J/kg' : '' }; } },
@@ -2865,10 +2865,8 @@ function fcApplyZoom(s, ax) {
   if (ax === undefined) ax = l0;
   const hour = (box.scrollLeft + ax - l0) / c0;
   for (const [k, v] of Object.entries(fcZoomVars(s))) box.style.setProperty(k, v);
-  const wasSmall = FCU.zoom < .72;
   box.classList.toggle('small', s < .72);
   FCU.zoom = s;
-  if (wasSmall !== (s < .72)) paintForecast();   // direction: letters at normal size, arrows when zoomed out
   const lab1 = box.querySelector('th.fc-lab'), cell1 = box.querySelector('tr.fc-hr th:nth-child(2)');
   const l1 = lab1 ? lab1.offsetWidth : l0, c1 = cell1 ? cell1.offsetWidth : c0;
   box.scrollLeft = Math.max(0, hour * c1 - ax + l1);
