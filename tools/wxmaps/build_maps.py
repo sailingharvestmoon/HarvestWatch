@@ -770,10 +770,66 @@ def build_depth(out_dir):
     print(f"depth: built from {done} ETOPO tiles, grid {nx}x{ny}", flush=True)
     return meta
 
+def newest(name):
+    """(run 'YYYYMMDDHH', resolution) a build would use now, as _build_model picks it."""
+    cfg = MODELS[name]
+    run, res = pick_run(cfg), cfg["res"]
+    if cfg.get("alt"):
+        acfg = dict(cfg, **cfg["alt"])
+        arun = pick_run(acfg)
+        if arun is not None and (run is None or arun > run):
+            run, res = arun, acfg["res"]
+    return None if run is None else (run.strftime("%Y%m%d%H"), round(res, 4))
+
+
+def check(models):
+    """Is there anything newer than the published maps? The workflow runs this
+    every hour (GitHub drops or delays many scheduled runs, so asking often is
+    what keeps the maps fresh) and builds only when the answer is yes: a model
+    with a newer run (or ECMWF's finer grid for the same run), or published
+    maps over 12 hours old (that covers the daily currents too)."""
+    try:
+        old = json.loads((http(pages_base() + "index.json") or b"null").decode())
+    except Exception:
+        old = None
+    if not old or not old.get("models"):
+        return True, "no published maps"
+    age = time.time() - old.get("generated", 0) / 1000
+    if age > 12 * 3600:
+        return True, "published maps are {:.0f} h old".format(age / 3600)
+    for name in models:
+        if name == "current":
+            continue
+        try:
+            nw = newest(name)
+        except Exception as e:
+            print(f"{name}: check failed ({e})", flush=True)
+            continue
+        if nw is None:
+            continue
+        pub = old["models"].get(name)
+        if not pub:
+            return True, f"{name}: {nw[0]} available, not published"
+        if nw[0] > str(pub.get("run")) or (nw[0] == str(pub.get("run")) and nw[1] < float(pub.get("res") or nw[1])):
+            return True, f"{name}: {pub.get('run')} -> {nw[0]} at {nw[1]} deg"
+    return False, "nothing newer than the published maps ({:.1f} h old)".format(age / 3600)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--check":
+        try:
+            go, why = check(sys.argv[2:] or ["gfs", "ecmwf", "hrrr", "aifs", "marine"])
+        except Exception as e:                      # when in doubt, build
+            go, why = True, f"check failed ({e!r})"
+        print(("build: " if go else "skip: ") + why, flush=True)
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+                fh.write("skip={}\n".format("false" if go else "true"))
+        return
     out = sys.argv[1] if len(sys.argv) > 1 else "site"
     # ECMWF and AIFS come from the same server: build others in between.
-    only = sys.argv[2:] or ["gfs", "ecmwf", "hrrr", "nam", "aifs", "marine", "current"]
+    # NAM left out: NOAA's NAM has had no new runs since 3 Nov 2026 (its config is kept above).
+    only = sys.argv[2:] or ["gfs", "ecmwf", "hrrr", "aifs", "marine", "current"]
     os.makedirs(out, exist_ok=True)
     index = {"generated": int(time.time() * 1000), "region": REGION, "models": {}}
     for name in only:

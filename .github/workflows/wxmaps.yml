@@ -6,10 +6,12 @@ name: Build weather maps
 
 on:
   schedule:
-    # Four times a day, a few hours after each model run is published
-    # (times are UTC). GitHub may start scheduled runs some minutes late.
-    - cron: "30 4,10,16,22 * * *"
-  workflow_dispatch: {}          # "Run workflow" button for a manual build
+    # Every hour, at an odd minute: GitHub drops or delays many scheduled
+    # runs (four a day used to give two, hours late), so it asks often. Each
+    # run first checks for model runs newer than the published maps and stops
+    # within a minute or so when there are none.
+    - cron: "17 * * * *"
+  workflow_dispatch: {}          # "Run workflow" button: always builds
 
 permissions:
   contents: read
@@ -24,6 +26,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,16 +35,24 @@ jobs:
           python-version: "3.12"
       - name: Install tools
         run: pip install eccodes numpy scipy pillow
+      - name: Anything new?
+        id: check
+        if: github.event_name != 'workflow_dispatch'
+        run: python tools/wxmaps/build_maps.py --check
       - name: Build maps
+        if: steps.check.outputs.skip != 'true'
         run: python tools/wxmaps/build_maps.py site
       - name: Size of what will be published
+        if: steps.check.outputs.skip != 'true'
         run: du -sh site && ls site
       - uses: actions/upload-pages-artifact@v3
+        if: steps.check.outputs.skip != 'true'
         with:
           path: site
 
   deploy:
     needs: build
+    if: needs.build.outputs.skip != 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

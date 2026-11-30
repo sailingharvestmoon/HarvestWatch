@@ -62,7 +62,7 @@ const FC_MODELS = [
   ['gfs',   ['gfs_global', 'gfs_seamless']],                 // pure runs, not the "seamless" blends
   ['ukmo',  ['ukmo_global_deterministic_10km', 'ukmo_seamless']],
   ['icon',  ['icon_global', 'icon_seamless']],
-  ['nam',   ['ncep_nam_conus']],
+  // NAM was here: Open-Meteo has had no new NAM run since 3 Nov 2026.
   ['hrrr',  ['ncep_hrrr_conus', 'gfs_hrrr']],
   ['aifs',  ['ecmwf_aifs025_single', 'ecmwf_aifs025']],
 ];

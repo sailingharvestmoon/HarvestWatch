@@ -1126,7 +1126,6 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
       </div>
       <p class="note" style="margin:8px 4px 0;">Sends this phone's position as the boat's. Leave it off whenever the Pi is running, or the two will fight.</p>
       <p class="note" style="text-align:center;margin-top:24px;">Harvest Watch · DataHub · harvest-moon-watch</p>
-      <p class="note num" id="scrDiag" style="text-align:center;margin-top:6px;font-size:11px;"></p>
     </section>
   </main>
 
@@ -2474,7 +2473,6 @@ const MODELS = [
   { id: 'gfs', ltr: 'G',   label: 'GFS',   bg: '#15821f', fg: '#fff', api: ['gfs_seamless', 'gfs_global'], info: 'NOAA GFS (US) · 25 km · global' },
   { id: 'ukmo', ltr: 'U',  label: 'UKMO',  bg: '#dcb44a', fg: '#fff', api: ['ukmo_seamless', 'ukmo_global_deterministic_10km'], info: 'UK Met Office Unified Model · 10 km · global' },
   { id: 'icon', ltr: 'I',  label: 'ICON',  bg: '#2f8b9b', fg: '#fff', api: ['icon_seamless', 'icon_global'], info: 'DWD ICON (Germany) · 13 km · global' },
-  { id: 'nam', ltr: 'N',   label: 'NAM',   bg: '#8e4fd6', fg: '#fff', api: ['ncep_nam_conus'], info: 'NOAA NAM · 3 km · North America only · about 2.5 days' },
   { id: 'hrrr', ltr: 'H',  label: 'HRRR',  bg: '#5d1675', fg: '#fff', api: ['ncep_hrrr_conus', 'gfs_hrrr'], info: 'NOAA HRRR · 3 km · US waters only · about 2 days · updated hourly' },
   { id: 'aifs', ltr: 'A',  label: 'AIFS',  bg: '#e886ef', fg: '#fff', api: ['ecmwf_aifs025_single', 'ecmwf_aifs025'], info: 'ECMWF AIFS — the European Centre\'s AI model · 25 km · global' }
 ];
@@ -4021,7 +4019,6 @@ function wmRes(cfg, lay) {
   if (lay.grid === 'current') return '9km';
   if (lay.marine) return r && r < .2 ? '18km' : '25km';
   if (cfg.model === 'hrrr') return '3km';
-  if (cfg.model === 'nam') return '12km';
   if (cfg.model === 'ecmwf') return r && r > .15 ? '25km' : '9km';
   return '25km';
 }
@@ -6327,7 +6324,7 @@ function pxRouteRun(F, M, Lm, pts, t0, o) {     // run to the end (tests, and sh
 // routing around weather yet. Routes and limits are kept in Firestore
 // (weather/<vessel>-passage), nothing on the phone.
 const PX_URL = `${FSB}/weather/${VESSEL}-passage`;
-const PX_MODELS = ['ecmwf', 'gfs', 'aifs', 'nam', 'hrrr'];
+const PX_MODELS = ['ecmwf', 'gfs', 'aifs', 'hrrr'];      // NAM gone: no new runs since 3 Nov 2026
 const PX_DEF = { routes: [], cur: '', speed: 5.5, lim: { wind: 25, gust: 32, wave: 8, up: 15, wac: 15 }, models: ['ecmwf', 'gfs', 'aifs'], within: 3,
                  mode: 'plan', every: 12, day: false, r: { pct: 85, lpct: 100, rpolar: 'old', motorBelow: 4, motorKn: 6, gph: 0.95, keep: true, minDepth: 20, waves: true } };
 const PX_LIMS = [
@@ -7070,19 +7067,6 @@ function fitShortWindow() {
   document.documentElement.classList.toggle('ios-short', short);
 }
 fitShortWindow(); window.addEventListener('resize', fitShortWindow); window.addEventListener('orientationchange', () => setTimeout(fitShortWindow, 300));
-// Screen sizes as iOS reports them (Boat tab, bottom).
-function paintScreenDiag() {
-  const el = $('scrDiag'); if (!el) return;
-  const sa = safeAreas();
-  const app = document.querySelector('.app').getBoundingClientRect(), vv = window.visualViewport;
-  const standalone = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-  const ios = (/OS (\d+[_\d]*)/.exec(navigator.userAgent) || [])[1];
-  el.textContent = `Screen ${screen.width}×${screen.height} · window ${innerWidth}×${innerHeight}`
-    + ` · page ${document.documentElement.clientHeight}${vv ? ` · visual ${Math.round(vv.height)}` : ''} · app ${Math.round(app.top)}–${Math.round(app.bottom)}`
-    + ` · safe areas top ${sa[0]} bottom ${sa[1]} · ${standalone ? 'Home Screen app' : 'browser'}${ios ? ' · iOS ' + ios.replace(/_/g, '.') : ''}`
-    + (document.documentElement.classList.contains('ios-short') ? ' · short window fitted' : '');
-}
-window.addEventListener('resize', () => { if ($('view-boat').classList.contains('active')) paintScreenDiag(); });
 function showView(v) {
   if (!VIEW_NAMES[v]) v = 'anchor';
   const WXV = ['weather', 'maps', 'fronts', 'passage', 'dash', 'valid', 'brief', 'graphs', 'marine'];
@@ -7097,7 +7081,7 @@ function showView(v) {
   $('viewName').textContent = VIEW_NAMES[v];
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
   if (v === 'anchor') setTimeout(() => map.invalidateSize(), 50);
-  if (v === 'boat') { paintBoat(); loadFrameMode(); loadCam(); lbLoad(); polLoad(); setTimeout(paintScreenDiag, 50); }
+  if (v === 'boat') { paintBoat(); loadFrameMode(); loadCam(); lbLoad(); polLoad(); }
   if (v === 'instruments') { bsLoad(); clearInterval(BS.poll); BS.poll = setInterval(() => { if ($('view-instruments').classList.contains('active')) bsLoad(); else clearInterval(BS.poll); }, 30000); }
   if (v === 'valid') loadValid(false);
   if (v === 'brief') loadBrief(false);

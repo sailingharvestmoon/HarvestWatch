@@ -16,7 +16,7 @@ Michael DataHub Files/
 ├── pi/                     ← everything that runs ON THE RASPBERRY PI
 │   ├── home/harvestmoon/   ←   mirrors the Pi's home folder exactly
 │   └── etc/                ←   mirrors the Pi's system folders (/etc/...)
-├── netlify/                ← the phone/web pages (drag this whole folder to Netlify)
+├── netlify/                ← the Harvest Watch app (Cloudflare serves it; the folder name is from before)
 ├── cloudflare-worker/      ← the cloud backup watcher (paste into Cloudflare)
 ├── firebase/               ← Firestore security rules (paste into Firebase console)
 ├── wix/                    ← "conditions aboard" widget for the Wix site
@@ -55,7 +55,7 @@ What each service does:
 - **guard** — the main anchor watcher (every 10 s): drag, swing, wind/gust, lying off the wind, AIS; sends ntfy alerts from the boat; runs the dead-man's-switch offline alert.
 - **weather** — NWS forecast/obs, NOAA tides, sun/moon → `weather/` every 30 min; the seven model forecasts (ECMWF, GFS, UKMO, ICON, NAM, HRRR, AIFS, plus waves) from Open-Meteo → `weather/harvest-moon-forecast` every hour, or within a minute when the app's ↻ Refresh asks.
 - **wxgrid** — pulls forecast map grids (~225 points) for the area the app's Maps view is showing, for just the models on screen, and keeps them fresh every 6 h while someone has looked in the last 2 days → `weather/harvest-moon-grid-<model>`. The app asks for a new area via `weather/harvest-moon-gridview` when you pan or zoom off the data. Each new area costs ~225 of Open-Meteo's 10,000 free daily calls per model shown.
-- **frame** — drives the e-ink display (photos / dashboard / info screen), mode set from `netlify/frame.html`. Its side buttons set the boat state for the polar logger: A Sailing, B Motoring, C Anchored, D Redraw (saved in `/var/lib/harvest-moon/boat_state.json`; shown top right on the dashboard).
+- **frame** — drives the e-ink display (photos / dashboard / info screen), mode set from the app's Boat tab. Its side buttons set the boat state for the polar logger: A Sailing, B Motoring, C Anchored, D Redraw (saved in `/var/lib/harvest-moon/boat_state.json`; shown top right on the dashboard). The state can also be set from the app's Instruments tab, and switches itself when she moves off or stays put (`polar/boatstate.py`); the newest change wins.
 - **harvest-moon-polar** — logs 1 Hz sailing data to `~/polar_logs/` for building polars. Follows the frame's boat state: motoring rows are marked, anchored time isn't logged. Also keeps the **trip distance** shown under SOG on the dashboard (`~/polar/trip.json`, read by the frame): a new trip starts when you leave anchor (Anchored → Sailing or Motoring), time at anchor adds nothing, and GPS wander while stopped is ignored.
 - **camera** — at `SNAP_TIMES` in `camera.service` (30 min after sunrise and 30 min before sunset, worked out each day from the boat's position in `vessels/`) gets a still from the Reolink Argus PT Ultra through Neolink and saves it to `camera/harvest-moon` at full quality: the camera's own 4K JPEG untouched when it fits in one Firestore record (1 MiB), otherwise re-saved at full size at the best quality that fits. Optional PTZ preset first (`CAM_PRESET`). The app's **Take a photo now** (Boat tab) writes `requestAt`; the service looks every 30 s and answers with `requestDoneAt`, at most one photo per 10 min and 12 a day on request, to spare the camera battery. The Wix widget's **See live view** writes `liveRequestAt` (and `liveWatchAt` every 30 s while someone watches): the service runs Neolink's MQTT preview through Mosquitto on the Pi, shrinks each still to 1280 px and writes it to `camera/harvest-moon-live` about every 2 s, for up to 5 min a session and 30 min a day (`LIVE_*` in `camera.service`). Live test by hand: tap See live view and run `journalctl -u camera -f`. Test by hand: `python3 ~/camera/camera.py --once` (no sudo). Log: `journalctl -u camera -n 50`.
   Not in this repo: the Neolink program at `~/neolink/neolink_linux_armhf/` (release 0.6.3-rc.2, armhf, from github.com/QuantumEntangledAndy/neolink) and its config `/etc/harvest-moon/neolink.toml` (camera password; chmod 600, owned by harvestmoon). Needs `python3-pil`, and for live view `mosquitto` + `mosquitto-clients` (listens on 127.0.0.1 only).
@@ -84,9 +84,12 @@ The 9/23 copy was of the home folder only, so a few things that live in `/etc` a
 
 ---
 
-## Netlify — the Harvest Watch app
+## The Harvest Watch app (Cloudflare)
 
-Drag the **whole `netlify/` folder** onto the Netlify site — each deploy replaces the site, so every file must be in it.
+Cloudflare Workers Builds deploys the `netlify/` folder on every push to `main` (`netlify/wrangler.toml`:
+static assets, no build step) — about a minute. Netlify is no longer used; if the old Netlify site still
+exists, delete it in Netlify's dashboard so pushes don't build there too. The folder keeps its old name
+because Cloudflare's build settings point at it.
 
 `index.html` **is the app** — one page with five tabs:
 
@@ -95,8 +98,9 @@ Drag the **whole `netlify/` folder** onto the Netlify site — each deploy repla
 | Anchor | map, drag circle, swing track, AIS targets; set / adjust / end the anchor watch |
 | Instruments | wind rose, wind, depth, temp, speed, heading, scope, tide |
 | Alerts | every alert (Off / Ready / Active / Snoozed / Triggered), snooze, watcher health |
-| Weather | conditions, 7-model forecast table, tides, sun & moon; **Maps**: wind / gust / CAPE / rain / cloud / isobars / temp / waves / currents / sea temp per model, split-screen compare |
-| Boat | deck camera photo + Take a photo now, cabin display mode, boat setup (bow offset, roller, transducer, variation), phone settings, backup GPS |
+| Instruments | also the Sailing / Motoring / Anchored switch (for the polar, logbook and cabin display) |
+| Weather | Dashboard, Daily Briefing, forecast Tables (6 models, with each model's run time), Graphs, **Maps** (wind / gust / CAPE / rain / cloud / isobars / temp / waves / currents / sea temp per model, split-screen compare, observations, lightning, Bahamas radar), Fronts, Passage planning and routing, Marine forecast (NWS zones and the Bahamas Department of Meteorology), Validation |
+| Boat | logbook (trips, tracks, GPX), polar (learned from the logs; check and trim the data day by day), deck camera, cabin display mode, boat setup, phone settings, backup GPS |
 
 `watch.html`, `instruments.html`, `frame.html` are one-line redirects so old bookmarks still work.
 The previous separate pages are in `archive/netlify-v1-2026-09-23/`.
@@ -107,11 +111,15 @@ On the iPhone: open the site in Safari → Share → **Add to Home Screen** for 
 
 ## Pre-built weather maps (GitHub Actions → GitHub Pages)
 
-`tools/wxmaps/build_maps.py` runs on GitHub four times a day (`.github/workflows/wxmaps.yml`).
-It pulls the latest GFS, ECMWF, AIFS, HRRR, NAM and GFS-Wave runs straight from NOAA's and ECMWF's
+`tools/wxmaps/build_maps.py` runs on GitHub (`.github/workflows/wxmaps.yml`): every hour it checks
+whether any model has a newer run than the published maps (`--check`, a minute or so) and builds only
+then — GitHub drops or delays many scheduled runs, so asking often keeps the maps fresh.
+It pulls the latest GFS, ECMWF (0.1°), AIFS, HRRR and GFS-Wave runs straight from NOAA's and ECMWF's
 open-data buckets, cuts out 5–52°N, 100–40°W, and publishes small PNGs per variable per step to
 **https://sailingharvestmoon.github.io/HarvestWatch/**. The app's Maps view loads those first, so
-panning is instant. UKMO, ICON and currents aren't in the maps (they're in the forecast table).
+panning is instant. UKMO and ICON aren't in the maps (they're in the forecast table); NAM was dropped
+when NOAA stopped publishing new runs (3 Nov 2026). Close in, the maps' coastlines come from
+OpenStreetMap (`netlify/coast/`, built once by `tools/wxmaps/make_coast.py`).
 It also builds the **Fronts** view: WPC's surface analyses and day 0–7 forecast charts (`fronts.py`). Run it by hand: GitHub → Actions → Build weather maps → Run workflow.
 
 ## Offline weather (`netlify/sw.js`)
