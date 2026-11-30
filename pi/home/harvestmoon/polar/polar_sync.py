@@ -24,8 +24,12 @@ Files (next to this one):
 Firestore: polars/<vessel>  {data: polar.json as text, at}
            polars/<vessel>-cfg  (written by the app's "Check the data" page)
              exclude    days to leave out, "YYYY-MM-DD,YYYY-MM-DD"
+             cuts       stretches to leave out, "from/to;from/to" (minutes, UTC)
+             keeps      stretches the data called motoring that were sailing
              rebuildAt  a rebuild asked for at this time (ms)
            read every 5 minutes; the last copy is kept for when there's no internet.
+           polars/<vessel>-day-<YYYY-MM-DD>  each day's minute-by-minute timeline,
+             for the app's day view; only days that changed are sent again.
 """
 
 import json
@@ -67,6 +71,8 @@ class PolarSync:
         self.json = os.path.join(folder, "polar.json")
         self.pol = os.path.join(folder, "polar_auto.pol")
         self.out = os.path.join(folder, "polar_build.log")
+        self.cfg_path = os.path.join(folder, "polar_cfg.json")
+        self.days_dir = os.path.join(folder, "polar_days")
         self.state_path = os.path.join(folder, "polar_sync.json")
         self.upload = upload
         self.want = threading.Event()
@@ -127,12 +133,14 @@ class PolarSync:
             return
         except Exception:
             return                            # offline: keep the last copy
-        ex = ",".join(sorted(d for d in (f.get("exclude", {}).get("stringValue") or "").split(",") if d.strip()))
+        sv = lambda k: f.get(k, {}).get("stringValue") or ""
+        ex = ",".join(sorted(d for d in sv("exclude").split(",") if d.strip()))
+        cuts, keeps = sv("cuts"), sv("keeps")
         ask = int(f.get("rebuildAt", {}).get("integerValue") or 0)
-        if ex != self.st.get("exclude", "") or ask > self.st.get("asked", 0):
-            self.st["exclude"], self.st["asked"] = ex, ask
+        if (ex, cuts, keeps) != (self.st.get("exclude", ""), self.st.get("cuts", ""), self.st.get("keeps", "")) or ask > self.st.get("asked", 0):
+            self.st.update(exclude=ex, cuts=cuts, keeps=keeps, asked=ask)
             self._save()
-            self.request("asked from the app" + (" (leaving out {})".format(ex) if ex else ""))
+            self.request("asked from the app")
 
     def _once(self):
         now = time.time()
@@ -155,13 +163,18 @@ class PolarSync:
             m = os.path.getmtime(self.json)
             if m > self.st.get("uploaded", 0):
                 self._upload(m)
+            if now >= self.next_up:
+                self._upload_days()
 
     def _build(self, why):
         log("rebuilding ({})".format(why))
+        rng = lambda t: [x.split("/", 1) for x in t.split(";") if "/" in x]
+        with open(self.cfg_path, "w") as fh:
+            json.dump({"exclude": [d for d in self.st.get("exclude", "").split(",") if d],
+                       "cuts": rng(self.st.get("cuts", "")), "keeps": rng(self.st.get("keeps", ""))}, fh)
         cmd = [sys.executable, os.path.join(HERE, "polar_build.py"), "--log-dir", self.log_dir,
-               "--out", self.pol, "--json", self.json, "--percentile", str(PERCENTILE)]
-        if self.st.get("exclude"):
-            cmd += ["--exclude", self.st["exclude"]]
+               "--out", self.pol, "--json", self.json, "--percentile", str(PERCENTILE),
+               "--cfg", self.cfg_path, "--days-dir", self.days_dir]
         try:
             with open(self.out, "w") as fh:
                 r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=1800,
@@ -177,6 +190,44 @@ class PolarSync:
                 log("build finished with code {}, no polar.json".format(r.returncode))
         except subprocess.TimeoutExpired:
             log("build took too long - stopped")
+
+    def _patch(self, path, data):
+        body = json.dumps({"fields": {"data": {"stringValue": data},
+                                      "at": {"integerValue": str(int(time.time() * 1000))}}}).encode()
+        req = urllib.request.Request("{}/{}".format(FS, path), data=body, method="PATCH",
+                                     headers={"Content-Type": "application/json", **fs_auth()})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+
+    def _upload_days(self):
+        """Each day's timeline that has changed since it was last sent."""
+        import hashlib
+        sent = self.st.setdefault("days", {})
+        try:
+            names = sorted(n for n in os.listdir(self.days_dir) if n.endswith(".json"))
+        except OSError:
+            return
+        done = 0
+        for name in names:
+            with open(os.path.join(self.days_dir, name)) as fh:
+                data = fh.read()
+            h = hashlib.sha1(data.encode()).hexdigest()[:16]
+            day = name[:-5]
+            if sent.get(day) == h:
+                continue
+            try:
+                self._patch("polars/{}-day-{}".format(VESSEL_ID, day), data)
+            except Exception as exc:
+                if self.backoff == 60.0:
+                    log("day upload failed, will keep trying: {}".format(exc))
+                self.next_up = time.time() + self.backoff
+                self.backoff = min(self.backoff * 2, 1800.0)
+                break
+            sent[day] = h
+            done += 1
+        if done:
+            self._save()
+            log("sent {} day timeline{} to the app".format(done, "" if done == 1 else "s"))
 
     def _upload(self, mtime):
         try:

@@ -255,8 +255,11 @@ input[type=range]::-moz-range-thumb { width:28px; height:28px; border-radius:50%
 .pol-seg { flex:1; padding:2px; gap:2px; }
 .pol-seg button { padding:7px 0; font-size:12.5px; }
 .pd-row .txt { cursor:pointer; }
-.pd-row.sel { background:color-mix(in srgb, var(--amber) 10%, var(--surface)); }
-.pd-row small { white-space:normal; }
+.pd-row .txt small { white-space:normal; line-height:1.35; margin-top:2px; }
+.pd-row .txt .chev { font-size:16px; color:var(--faint); }
+.pd-sel { display:flex; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap; }
+.pd-sel b { flex:1; min-width:120px; font-variant-numeric:tabular-nums; }
+.pd-sel .btn { padding:8px 12px; }
 .pd-row small.pd-warn { color:var(--warn); margin-top:3px; }
 .pd-flag { color:var(--warn); font-size:13px; }
 
@@ -1157,7 +1160,7 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
 <!-- polar data page -->
 <div class="page" id="polPage">
   <div class="page-head">
-    <button class="back" onclick="closePolData()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>Boat</button>
+    <button class="back" id="pdBack" onclick="closePolData()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>Boat</button>
     <b>Polar data</b>
   </div>
   <div class="page-body" id="pdBody"></div>
@@ -5458,22 +5461,41 @@ function paintPolar() {
     + (D && D.days && D.days.length ? `<button class="btn block" style="margin-top:10px" onclick="openPolData()">Check the data (${D.days.length} day${D.days.length === 1 ? '' : 's'}${D.days.some(d => d.flags && d.flags.length) ? ', some with warnings' : ''}) ›</button>` : '');
 }
 // ─── check the polar data: every steady minute the Pi used, day by day ───
-// The days list comes with the Pi's own checks (paddlewheel, water vs GPS
-// speed, wind readings). Days switched off are written to polars/<vessel>-cfg;
-// the Pi reads that every 5 minutes and rebuilds without them.
-const PD = { ex: null, sel: -1, at: 0 };
+// Each day opens to a minute-by-minute timeline (polars/<vessel>-day-<date>)
+// with what the Pi made of every minute: sailing, motoring (the button, or
+// found in the data: pointing too high to sail, or faster than she can sail
+// in that wind), log reading zero. Drag across it to cut a stretch out of
+// her polar, or to keep one the Pi took for motoring. The choices go to
+// polars/<vessel>-cfg; the Pi reads that every 5 minutes and rebuilds.
+const PD = { ex: null, cuts: [], keeps: [], sel: -1, day: null, D: null, a: -1, b: -1, cfgAt: 0, dirty: false };
+const PD_COL = { s: '#2c8a5c', u: '#2fb36b', m: '#e08a2c', a: '#f2b44a', z: '#c6372c', c: '#93a1ad', x: '#93a1ad' };
+const PD_NAME = { s: 'sailing', u: 'steady minute used', m: 'motoring (button)', a: 'motoring found in the data', z: 'log reading zero', c: 'cut by you', x: 'day left out' };
+const pdRng = t => String(t || '').split(';').filter(x => x.includes('/')).map(x => x.split('/'));
+async function pdCfg() {
+  try {
+    const r = await fetch(`${FSB}/polars/${VESSEL}-cfg`, { cache: 'no-store' });
+    const f = r.ok ? (await r.json()).fields || {} : {};
+    PD.ex = new Set(str(f.exclude).split(',').filter(Boolean)); PD.cuts = pdRng(str(f.cuts)); PD.keeps = pdRng(str(f.keeps));
+  } catch (e) { PD.ex = PD.ex || new Set(); }
+  PD.cfgAt = Date.now(); PD.dirty = false;
+}
 async function openPolData() {
   $('polPage').classList.add('open');
-  PD.ex = null; PD.sel = -1; paintPolData();
-  await lpolLoad(true); paintPolData();
+  PD.day = null; PD.sel = -1; paintPolData();
+  await Promise.all([lpolLoad(true), pdCfg()]); paintPolData();
 }
-function closePolData() { $('polPage').classList.remove('open'); paintPolar(); }
+function closePolData() {
+  if (PD.day) { PD.day = null; PD.D = null; paintPolData(); $('pdBody').scrollTop = 0; return; }
+  $('polPage').classList.remove('open'); paintPolar();
+}
 const pdDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const pdH = h => h >= 1 ? `${h} h` : `${Math.round(h * 60)} min`;
 function paintPolData() {
+  $('pdBack').lastChild.textContent = PD.day ? 'All days' : 'Boat';
+  if (PD.day) return paintPdDay();
   const el = $('pdBody'), D = LPOL.d;
-  if (!D) { el.innerHTML = '<p class="note">Loading…</p>'; return; }
+  if (!D || !PD.ex) { el.innerHTML = '<p class="note">Loading…</p>'; return; }
   const days = D.days || [];
-  if (!PD.ex) PD.ex = new Set(days.filter(d => d.excluded).map(d => d.day));
   const T = PX_POLAR.tws, A = PX_POLAR.twa, i = Math.max(0, T.indexOf(POLV.tws)), tw = T[i];
   const near = v => T.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, T[0]);
   const P = (D.pts || []).filter(p => near(p[0]) === tw && Math.abs(p[0] - tw) <= 1.5);
@@ -5483,46 +5505,145 @@ function paintPolData() {
   let g = '';
   for (let v = 0; v <= vmax; v += vmax > 8 ? 2 : 1) g += `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${l - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`;
   for (let a = 45; a <= 180; a += 15) g += `<line x1="${x(a)}" x2="${x(a)}" y1="${top}" y2="${H - bot}" stroke="var(--line)" stroke-opacity=".6"/><text x="${x(a)}" y="${H - 6}" text-anchor="middle">${a}°</text>`;
-  const dots = P.map(p => {
-    const day = days[p[3]] || {}, off = PD.ex.has(day.day), hi = PD.sel >= 0 && p[3] === PD.sel;
-    return `<circle cx="${x(p[1]).toFixed(1)}" cy="${y(p[2]).toFixed(1)}" r="${hi ? 3.6 : 2.6}" fill="${off ? 'none' : hi ? 'var(--amber)' : 'var(--accent)'}" fill-opacity="${hi ? 1 : .45}" stroke="${off ? 'var(--faint)' : 'none'}"/>`;
-  });
+  const dots = P.map(p => { const hi = PD.sel >= 0 && p[3] === PD.sel;
+    return `<circle cx="${x(p[1]).toFixed(1)}" cy="${y(p[2]).toFixed(1)}" r="${hi ? 3.6 : 2.6}" fill="${hi ? 'var(--amber)' : 'var(--accent)'}" fill-opacity="${hi ? 1 : .45}"/>`; });
   const line = (v, at) => `<path d="${A.map((a, j) => (j ? 'L' : 'M') + x(a).toFixed(1) + ' ' + y(v[j]).toFixed(1)).join('')}" fill="none" ${at}/>`;
-  const sel = PD.sel >= 0 ? dots.filter((_, k) => P[k][3] === PD.sel) : [];
   const chart = `<svg class="lb-graph" viewBox="0 0 ${W} ${H}" width="100%">${g}${dots.filter((_, k) => P[k][3] !== PD.sel).join('')}`
-    + line(des, 'stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"') + (lrn ? line(lrn, 'stroke="var(--ink)" stroke-width="2"') : '') + sel.join('') + '</svg>';
+    + line(des, 'stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"') + (lrn ? line(lrn, 'stroke="var(--ink)" stroke-width="2"') : '') + dots.filter((_, k) => P[k][3] === PD.sel).join('') + '</svg>';
   const off = D.offset;
-  const mast = off == null ? 'Not enough tacks in the same conditions yet to check the wind instrument’s alignment (it compares port with starboard).'
+  const mast = off == null ? 'There aren’t yet enough tacks in the same conditions to check the wind instrument’s alignment (it compares port with starboard).'
     : Math.abs(off) < 1 ? 'Port and starboard agree, so the wind instrument looks lined up.'
-    : `Port and starboard don’t match: the wind instrument seems to read ${Math.abs(off).toFixed(1)}° off. Setting AWA_OFFSET_DEG = ${off > 0 ? '+' : ''}${off.toFixed(2)} in polar_logger.py would correct it.`;
-  const changed = days.some(d => !!d.excluded !== PD.ex.has(d.day));
-  el.innerHTML = `<div class="card pad"><b>${D.status === 'ok' ? `${D.hours} h of sailing, ${D.segments} steady minutes used` : esc(D.status || '')}</b>`
-    + `<p class="note" style="margin:6px 0 0">From ${days.length} day${days.length === 1 ? '' : 's'} of logs${PD.ex.size ? `, ${PD.ex.size} left out` : ''}. Built ${ago(D.at)}. ${esc(mast)}</p></div>`
+    : `Port and starboard don’t quite match: the wind instrument seems to read ${Math.abs(off).toFixed(1)}° off${Math.abs(off) < 3 ? ', which hardly matters' : `. Setting AWA_OFFSET_DEG = ${off > 0 ? '+' : ''}${off.toFixed(2)} in polar_logger.py would correct it`}.`;
+  const tot = k => days.reduce((a, d) => a + (d[k] || 0), 0);
+  el.innerHTML = `<div class="card pad"><b>${D.status === 'ok' ? `${D.segments} steady minutes from ${D.hours} h of sailing` : esc(D.status || '')}</b>`
+    + `<p class="note" style="margin:6px 0 0">A steady minute is one where the boat speed, the wind and the heading held steady${D.steady === 'waves' ? ' (each half of the minute averaging the same, so the seas cancel out)' : ''}. Only those can show what she does in a given wind; tacks, shifts and speeding up or slowing down would blur it. `
+    + `Left out: ${pdH(Math.round(tot('auto_h') * 10) / 10)} the Pi found was motoring, ${pdH(Math.round(tot('motor_h') * 10) / 10)} marked motoring with the button${tot('cut_h') ? `, ${pdH(Math.round(tot('cut_h') * 10) / 10)} you cut` : ''}. Built ${ago(D.at)}. ${esc(mast)}</p></div>`
     + `<div class="section-title">Steady minutes at ${tw} kn true wind</div><div class="card pad">`
     + `<div class="seg pol-seg" style="margin-bottom:8px">${T.map(w => `<button class="${w === tw ? 'on' : ''}" onclick="POLV.tws=${w};paintPolData()">${w}</button>`).join('')}</div>`
     + (P.length ? chart : '<p class="note" style="padding:20px 0;text-align:center">No steady sailing logged near this wind speed yet.</p>')
-    + `<div class="lb-key"><span><i style="background:var(--accent);opacity:.6;height:6px;width:6px;border-radius:3px"></i>One steady minute</span><span><i style="background:var(--ink)"></i>Her polar</span><span><i style="background:var(--faint)"></i>Design</span>${PD.sel >= 0 ? '<span><i style="background:var(--amber);height:6px;width:6px;border-radius:3px"></i>Selected day</span>' : ''}</div>`
-    + `<p class="note" style="margin:8px 0 0">Boat speed through the water against true wind angle. Her polar sits at the 70th percentile of the dots in each cell; dots far below the rest are worth a look (fouled log, sails not set, wind sensor). Tap a day below to pick out its dots.</p></div>`
+    + `<div class="lb-key"><span><i style="background:var(--accent);opacity:.6;height:6px;width:6px;border-radius:3px"></i>One steady minute</span><span><i style="background:var(--ink)"></i>Her polar</span><span><i style="background:var(--faint)"></i>Design</span></div>`
+    + `<p class="note" style="margin:8px 0 0">Boat speed through the water against true wind angle. Her polar sits at the 70th percentile of the dots in each cell; dots far below the rest are worth a look.</p></div>`
     + `<div class="section-title">Days</div><div class="list">`
     + (days.length ? [...days].map((d, k) => [d, k]).reverse().map(([d, k]) => {
         const use = !PD.ex.has(d.day);
-        return `<div class="row pd-row${PD.sel === k ? ' sel' : ''}"><div class="txt" onclick="PD.sel=PD.sel===${k}?-1:${k};paintPolData()"><b>${pdDay(d.day)}${d.flags.length ? ' <span class="pd-flag">⚠</span>' : ''}</b>`
-          + `<small>${d.sail_h} h sailing · ${d.segs || 0} steady min${d.motor_h ? ` · ${d.motor_h} h motoring` : ''}${d.ratio ? ` · water/GPS ${Math.round(d.ratio * 100)}%` : ''}${d.tws_top ? ` · wind to ${Math.round(d.tws_top)} kn` : ''}</small>`
-          + d.flags.map(f => `<small class="pd-warn">${esc(f)}</small>`).join('') + '</div>'
+        const bits = [`${pdH(d.sail_h)} sailing`, `${d.segs || 0} steady min`];
+        if (d.auto_h) bits.push(`${pdH(d.auto_h)} motoring found`);
+        if (d.motor_h) bits.push(`${pdH(d.motor_h)} motoring`);
+        if (d.cut_h) bits.push(`${pdH(d.cut_h)} cut`);
+        if (d.ratio) bits.push(`water/GPS ${Math.round(d.ratio * 100)}%`);
+        return `<div class="row pd-row"><div class="txt" onclick="pdOpenDay('${d.day}')"><b>${pdDay(d.day)}${d.flags.length ? ' <span class="pd-flag">⚠</span>' : ''} <span class="chev">›</span></b>`
+          + `<small>${bits.join(' · ')}</small>` + d.flags.map(f => `<small class="pd-warn">${esc(f)}</small>`).join('') + '</div>'
           + `<label class="switch"><input type="checkbox" ${use ? 'checked' : ''} onchange="pdUse('${d.day}', this.checked)"><span></span></label></div>`;
       }).join('') : '<div class="row"><div class="txt"><small>No days logged yet.</small></div></div>')
-    + '</div><p class="note" style="margin:8px 4px 0">Switch a day off to leave it out of her polar. Days of motoring or at anchor are already left out. Water/GPS compares speed through the water with speed over the ground: far from 100% all day suggests the log needs calibrating.</p>';
-  $('pdSave').textContent = changed ? 'Save and rebuild' : 'Rebuild now';
+    + '</div><p class="note" style="margin:8px 4px 0">Tap a day to see it minute by minute and cut out the motoring the Pi missed (or keep sailing it took for motoring). The switch leaves a whole day out. Water/GPS compares speed through the water with speed over the ground: far from 100% all day suggests the log needs calibrating.</p>';
+  $('pdSave').textContent = PD.dirty ? 'Save and rebuild' : 'Rebuild now';
 }
-function pdUse(day, on) { if (on) PD.ex.delete(day); else PD.ex.add(day); paintPolData(); }
+function pdUse(day, on) { if (on) PD.ex.delete(day); else PD.ex.add(day); PD.dirty = true; paintPolData(); }
+async function pdOpenDay(day) {
+  PD.day = day; PD.D = null; PD.a = PD.b = -1; paintPolData(); $('pdBody').scrollTop = 0;
+  try {
+    const r = await fetch(`${FSB}/polars/${VESSEL}-day-${day}`, { cache: 'no-store' });
+    PD.D = r.ok ? JSON.parse(str(((await r.json()).fields || {}).data) || 'null') : false;
+  } catch (e) { PD.D = false; }
+  if (PD.day === day) paintPolData();
+}
+const pdKey = ms => new Date(ms).toISOString().slice(0, 16);
+const pdIn = (k, R) => R.some(([a, b]) => a <= k && k <= b);
+function pdFlag(D, i) {                       // the minute's flag with this phone's unsaved choices applied
+  const k = pdKey((D.start + D.t[i] * 60) * 1000), f = D.f[i];
+  if (PD.ex.has(D.day)) return 'x';
+  if (pdIn(k, PD.cuts)) return 'c';
+  if (f === 'c') return 's';                  // a cut taken away again
+  if (f === 'a' && pdIn(k, PD.keeps)) return 's';
+  return f;
+}
+function paintPdDay() {
+  const el = $('pdBody'), D = PD.D, day = PD.day;
+  if (D === null) { el.innerHTML = '<p class="note">Loading the day…</p>'; return; }
+  if (!D) { el.innerHTML = `<div class="card pad"><p class="note">No timeline for ${pdDay(day)} yet. The Pi sends each day's minutes after its next rebuild (within a day, or tap Rebuild now).</p></div>`; return; }
+  const n = D.t.length, span = Math.max(1, D.t[n - 1] + 1), W = 340, l = 26, r = 26;
+  const X = m => l + m / span * (W - l - r), tm = m => new Date((D.start + m * 60) * 1000);
+  const hm = m => tm(m).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const flags = D.t.map((_, i) => pdFlag(D, i));
+  const smax = Math.ceil(Math.max(4, ...D.stw.filter(v => v != null), ...D.sog.filter(v => v != null)) + .5), wmax = Math.ceil(Math.max(10, ...D.tws.filter(v => v != null)) / 5) * 5;
+  const H1 = 130, Y1 = v => 8 + (1 - v / smax) * (H1 - 8), Y1w = v => 8 + (1 - v / wmax) * (H1 - 8);
+  const H2 = 50, o2 = H1 + 10, Y2 = a => o2 + a / 180 * H2;
+  const o3 = o2 + H2 + 8, H3 = 12, Ht = o3 + H3 + 18;
+  const path = (arr, Y) => { let d = '', pen = false; arr.forEach((v, i) => { if (v == null || (i && D.t[i] - D.t[i - 1] > 3)) pen = false; if (v == null) return; d += (pen ? 'L' : 'M') + X(D.t[i]).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; }); return d; };
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const yy = 8 + k / 4 * (H1 - 8); g += `<line x1="${l}" x2="${W - r}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${l - 3}" y="${yy + 3}" text-anchor="end" fill="var(--accent)">${+(smax * (1 - k / 4)).toFixed(1)}</text><text x="${W - r + 3}" y="${yy + 3}" fill="var(--teal)">${Math.round(wmax * (1 - k / 4))}</text>`; }
+  // time marks every 1, 2 or 3 hours
+  const st = span <= 360 ? 60 : span <= 900 ? 120 : 180, first = tm(0); first.setMinutes(0, 0, 0);
+  for (let t = first.getTime() + 3600000; t <= (D.start + span * 60) * 1000; t += st * 60000) {
+    const m = (t / 1000 - D.start) / 60; if (m < 0) continue;
+    g += `<line x1="${X(m)}" x2="${X(m)}" y1="8" y2="${o3 + H3}" stroke="var(--line)" stroke-opacity=".7"/><text x="${X(m)}" y="${Ht - 4}" text-anchor="middle">${new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' })}</text>`;
+  }
+  g += `<rect x="${l}" y="${o2}" width="${W - l - r}" height="${H2}" fill="var(--surface2)"/><line x1="${l}" x2="${W - r}" y1="${Y2(38)}" y2="${Y2(38)}" stroke="var(--warn)" stroke-dasharray="3 3" stroke-opacity=".7"/>`
+    + `<line x1="${l}" x2="${W - r}" y1="${Y2(90)}" y2="${Y2(90)}" stroke="var(--line)"/><text x="${l - 3}" y="${o2 + 8}" text-anchor="end">0°</text><text x="${l - 3}" y="${Y2(90) + 3}" text-anchor="end">90</text><text x="${l - 3}" y="${o2 + H2}" text-anchor="end">180</text>`;
+  const wl = path(D.tws, Y1w);
+  g += wl.split('M').filter(Boolean).map(sg => { const p = sg.split('L'); return `<path d="M${p[0].split(' ')[0]} ${H1}L${sg}L${p[p.length - 1].split(' ')[0]} ${H1}Z" fill="var(--teal)" fill-opacity=".14"/>`; }).join('')
+    + `<path d="${path(D.sog, Y1)}" fill="none" stroke="var(--faint)" stroke-width="1"/><path d="${path(D.stw, Y1)}" fill="none" stroke="var(--accent)" stroke-width="1.6"/>`
+    + D.twa.map((a, i) => a == null ? '' : `<rect x="${X(D.t[i]).toFixed(1)}" y="${(Y2(a) - .8).toFixed(1)}" width="1.2" height="1.6" fill="var(--ink)" fill-opacity=".55"/>`).join('');
+  // the flag band, one block per run of the same flag
+  let k0 = 0;
+  for (let i = 1; i <= n; i++) if (i === n || flags[i] !== flags[k0] || D.t[i] - D.t[i - 1] > 1) {
+    g += `<rect x="${X(D.t[k0]).toFixed(1)}" y="${o3}" width="${Math.max(1, X(D.t[i - 1] + 1) - X(D.t[k0])).toFixed(1)}" height="${H3}" fill="${PD_COL[flags[k0]]}"/>`; k0 = i;
+  }
+  const sa = Math.min(PD.a, PD.b), sb = Math.max(PD.a, PD.b), hasSel = PD.a >= 0 && sb > sa;
+  if (hasSel) g += `<rect x="${X(sa)}" y="4" width="${X(sb) - X(sa)}" height="${o3 + H3 - 2}" fill="var(--amber)" fill-opacity=".18" stroke="var(--amber)"/>`;
+  const used = flags.filter(f => f === 'u').length, cnt = f => flags.filter(x => x === f).length;
+  const mine = [...PD.cuts.map(c => ['cut', c]), ...PD.keeps.map(c => ['keep', c])].filter(([, c]) => c[0].slice(0, 10) === day || c[1].slice(0, 10) === day);
+  const loc = key => new Date(key + ':00Z').toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const pm = m => m >= 60 ? `${(m / 60).toFixed(1)} h` : `${m} min`;
+  el.innerHTML = `<div class="card pad"><b>${pdDay(day)}</b><p class="note" style="margin:4px 0 0">${pm(cnt('s') + used)} sailing (${used} steady minutes) · ${pm(cnt('a'))} motoring found${cnt('m') ? ` · ${pm(cnt('m'))} motoring (button)` : ''}${cnt('c') ? ` · ${pm(cnt('c'))} cut` : ''}${cnt('z') ? ` · ${pm(cnt('z'))} log reading zero` : ''}</p></div>`
+    + `<div class="card pad" style="margin-top:10px"><svg class="lb-graph pd-tl" id="pdTl" viewBox="0 0 ${W} ${Ht}" width="100%" style="touch-action:pan-y">${g}</svg>`
+    + `<div class="lb-key"><span><i style="background:var(--accent)"></i>Speed through water</span><span><i style="background:var(--faint)"></i>over ground</span><span><i style="background:var(--teal);opacity:.4;height:8px"></i>True wind (right)</span><span>· true wind angle, dashed at 38°</span></div>`
+    + `<div class="lb-key">${[...'uamzc'].map(f => `<span><i style="background:${PD_COL[f]};height:8px"></i>${PD_NAME[f]}</span>`).join('')}</div>`
+    + (hasSel ? `<div class="pd-sel"><b>${hm(sa)} – ${hm(sb)}</b><button class="btn" onclick="pdMark('cut')">Cut out</button><button class="btn" onclick="pdMark('keep')">Keep</button><button class="btn" onclick="PD.a=PD.b=-1;paintPdDay()">✕</button></div>`
+       : `<p class="note" style="margin:8px 0 0">Drag across the timeline to pick a stretch, then cut it out (motoring the Pi missed) or keep it (sailing the Pi took for motoring).</p>`)
+    + `</div>`
+    + (mine.length ? `<div class="section-title">Your changes to this day</div><div class="list">${mine.map(([kind, c]) => `<div class="row"><div class="txt"><b>${kind === 'cut' ? 'Cut' : 'Kept'} ${loc(c[0])} – ${loc(c[1])}</b></div><button class="btn" onclick="pdUnmark('${kind}','${c[0]}','${c[1]}')">Undo</button></div>`).join('')}</div>` : '')
+    + `<p class="note" style="margin:8px 4px 0">The Pi calls a minute motoring when she points higher than she can sail (true wind angle under 38°) or goes faster than she can sail in that wind; three minutes or more. Changes count once saved and rebuilt.</p>`;
+  $('pdSave').textContent = PD.dirty ? 'Save and rebuild' : 'Rebuild now';
+  pdDrag($('pdTl'), X, span, l, W - r);
+}
+function pdDrag(svg, X, span, x0, x1) {
+  if (!svg) return;
+  const toMin = e => { const r = svg.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * 340; return Math.max(0, Math.min(span, Math.round((vx - x0) / (x1 - x0) * span))); };
+  let down = false;
+  svg.addEventListener('pointerdown', e => { down = true; svg.setPointerCapture(e.pointerId); PD.a = PD.b = toMin(e); });
+  svg.addEventListener('pointermove', e => { if (!down) return; PD.b = toMin(e); const s = svg.querySelector('.pd-live'); if (s) s.remove();
+    const a = Math.min(PD.a, PD.b), b = Math.max(PD.a, PD.b), ns = 'http://www.w3.org/2000/svg', rc = document.createElementNS(ns, 'rect');
+    rc.setAttribute('class', 'pd-live'); rc.setAttribute('x', X(a)); rc.setAttribute('y', 4); rc.setAttribute('width', Math.max(1, X(b) - X(a))); rc.setAttribute('height', svg.viewBox.baseVal.height - 22);
+    rc.setAttribute('fill', 'var(--amber)'); rc.setAttribute('fill-opacity', '.25'); svg.appendChild(rc); });
+  const up = () => { if (!down) return; down = false; if (Math.abs(PD.b - PD.a) < 2) PD.a = PD.b = -1; paintPdDay(); };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+}
+function pdMark(kind) {
+  const D = PD.D, a = Math.min(PD.a, PD.b), b = Math.max(PD.a, PD.b);
+  const rng = [pdKey((D.start + a * 60) * 1000), pdKey((D.start + b * 60) * 1000)];
+  (kind === 'cut' ? PD.cuts : PD.keeps).push(rng);
+  if (kind === 'keep') PD.cuts = PD.cuts.filter(c => !(c[0] >= rng[0] && c[1] <= rng[1]));   // keeping undoes cuts inside
+  PD.a = PD.b = -1; PD.dirty = true; paintPdDay();
+}
+function pdUnmark(kind, a, b) {
+  if (kind === 'cut') PD.cuts = PD.cuts.filter(c => !(c[0] === a && c[1] === b)); else PD.keeps = PD.keeps.filter(c => !(c[0] === a && c[1] === b));
+  PD.dirty = true; paintPdDay();
+}
 async function savePolData() {
-  const ok = await fsSend(`${FSB}/polars/${VESSEL}-cfg`, { exclude: fS([...PD.ex].sort().join(',')), rebuildAt: fI(Date.now()) });
+  const j = R => R.map(c => c.join('/')).join(';');
+  const ok = await fsSend(`${FSB}/polars/${VESSEL}-cfg`, { exclude: fS([...PD.ex].sort().join(',')), cuts: fS(j(PD.cuts)), keeps: fS(j(PD.keeps)), rebuildAt: fI(Date.now()) });
   if (!ok) { toast('Not saved: this phone needs to sign in (Boat tab).'); return; }
+  PD.dirty = false; paintPolData();
   toast('Saved. The Pi rebuilds within about 5 minutes.', 3500);
   const was = LPOL.d && LPOL.d.at; let n = 0;
   clearInterval(PD.t); PD.t = setInterval(async () => {
     await lpolLoad(true);
-    if ((LPOL.d && LPOL.d.at !== was) || ++n > 15) { clearInterval(PD.t); PD.ex = null; if ($('polPage').classList.contains('open')) paintPolData(); paintPolar(); }
+    if ((LPOL.d && LPOL.d.at !== was) || ++n > 15) {
+      clearInterval(PD.t);
+      if ($('polPage').classList.contains('open')) { if (PD.day) await pdOpenDay(PD.day); else paintPolData(); }
+      paintPolar();
+    }
   }, 60000);
 }
 function boatHem(h) { boatVarHem = h; document.querySelectorAll('#bsHem button').forEach(b => b.classList.toggle('on', b.dataset.h === h)); }

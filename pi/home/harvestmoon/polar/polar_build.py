@@ -64,7 +64,7 @@ ESTIMATED = {
 # Loading
 # ---------------------------------------------------------------------------
 
-def load(log_dir, since=None, until=None):
+def load(log_dir, since=None, until=None, drop=None):
     paths = sorted(glob.glob(os.path.join(os.path.expanduser(log_dir), "polar_*.csv")))
     rows = []
     for path in paths:
@@ -80,6 +80,8 @@ def load(log_dir, since=None, until=None):
                         continue
                     if (r.get("state") or "sailing") != "sailing":
                         continue          # anchored (or motoring) per the frame's buttons
+                    if drop and (r.get("utc") or "")[:16] in drop:
+                        continue          # motoring found in the data, or cut in the app
                     rows.append({
                         "utc": r["utc"],
                         "stw": float(r["stw"]),
@@ -119,11 +121,21 @@ def circ_mean(degrees):
 
 
 def segments(rows, window, gates, stride=None):
-    """Sliding non-overlapping windows that pass every stability gate."""
+    """Sliding non-overlapping windows that pass every stability gate.
+
+    gates["mode"] "waves" (the default): the two halves of the window must
+    agree - boat speed, wind angle, wind speed and heading averaged over each
+    half - so the swing of the seas averages out while a tack, a shift or the
+    boat speeding up or slowing down still fails; the spread within the window
+    is only capped loosely. "strict": the spread itself must be small, which
+    suits flat water but finds almost nothing offshore."""
     stride = stride or window
     out = []
     i = 0
     n = len(rows)
+    waves = gates.get("mode", "waves") == "waves"
+    half = window // 2
+    mean = lambda xs: sum(xs) / len(xs)
     while i + window <= n:
         chunk = rows[i:i + window]
         # a gap in the log breaks the window
@@ -139,7 +151,20 @@ def segments(rows, window, gates, stride=None):
         if len(signs) != 1:                       # tacked or gybed mid-window
             i += 1
             continue
-        if statistics.pstdev(twas) > gates["twa"]:
+        if waves:
+            ok = (abs(mean(stws[:half]) - mean(stws[half:])) <= gates["stw"]
+                  and abs(mean(twas[:half]) - mean(twas[half:])) <= gates["twa"]
+                  and abs(mean(twss[:half]) - mean(twss[half:])) <= gates["tws"]
+                  and statistics.pstdev(twas) <= 15.0 and statistics.pstdev(stws) <= 1.2
+                  and statistics.pstdev(twss) <= 4.0)
+            if ok and len(hdgs) >= 4:
+                h = len(hdgs) // 2
+                d = abs((circ_mean(hdgs[:h]) - circ_mean(hdgs[h:]) + 180.0) % 360.0 - 180.0)
+                ok = d <= gates["hdg"] and circ_std(hdgs) <= 15.0
+            if not ok:
+                i += 1
+                continue
+        elif statistics.pstdev(twas) > gates["twa"]:
             i += 1
             continue
         if statistics.pstdev(twss) > gates["tws"]:
@@ -371,59 +396,172 @@ def fnum(v):
         return None
 
 
-def day_stats(log_dir, since=None, until=None):
-    """Per-day figures and plain-language warnings, for checking the data in
-    the app: is the paddlewheel turning, does water speed agree with GPS
-    speed, are the wind readings believable. Every logged day, excluded or not."""
-    days = {}
+def design_speed(tws, twa):
+    """The design estimate at any wind, interpolated (scaled down below 6 kn)."""
+    twa = min(180.0, max(45.0, twa))
+    k = 1.0
+    if tws < TWS_BINS[0]:
+        k, tws = max(tws, 0.0) / TWS_BINS[0], TWS_BINS[0]
+    tws = min(tws, TWS_BINS[-1])
+
+    def br(arr, x):
+        for j in range(len(arr) - 1):
+            if arr[j] <= x <= arr[j + 1]:
+                return j, (x - arr[j]) / float(arr[j + 1] - arr[j])
+        return len(arr) - 2, 1.0
+    i, a = br(TWS_BINS, tws)
+    j, b = br(TWA_BINS, twa)
+    E, w0, w1, t0, t1 = ESTIMATED, TWS_BINS[i], TWS_BINS[i + 1], TWA_BINS[j], TWA_BINS[j + 1]
+    r0 = E[w0][t0] + (E[w0][t1] - E[w0][t0]) * b
+    r1 = E[w1][t0] + (E[w1][t1] - E[w1][t0]) * b
+    return k * (r0 + (r1 - r0) * a)
+
+
+def in_ranges(key, ranges):
+    return any(a <= key <= b for a, b in ranges)
+
+
+def minute_pass(log_dir, since=None, until=None, exclude=(), cuts=(), keeps=()):
+    """Every logged minute, averaged, with a flag saying what it counts as:
+         s  sailing - goes into the polar        u  ... and was a steady minute used
+         m  motoring (the frame's button or the engine's rpm)
+         a  motoring found in the data: pointing higher than she can sail
+            (true wind angle under 38 deg) or faster than she can sail in that
+            wind (35% and 1.2 kn over the design polar, under 14 kn of wind);
+            three minutes or more, gaps of up to four minutes joined
+         z  the speed log read zero while she was moving
+         c  cut in the app            x  the whole day left out in the app
+       'keeps' (also from the app) clear an 'a'. Returns (minutes, days)."""
+    from datetime import datetime, timezone
+    M, raw = {}, {}
     for path in sorted(glob.glob(os.path.join(os.path.expanduser(log_dir), "polar_*.csv"))):
         day = os.path.basename(path)[6:16]
         if (since and day < since) or (until and day > until):
             continue
-        d = days.setdefault(day, {"rows": 0, "sail": 0, "motor": 0, "moving": 0, "stw0": 0,
-                                  "ratio": [], "tws": [], "awsbad": 0, "aws": 0})
+        rd = raw.setdefault(day, [0, 0])
         with open(path, newline="") as fh:
-            for k, r in enumerate(csv.DictReader(fh)):
+            for r in csv.DictReader(fh):
                 st = r.get("state") or "sailing"
                 if st == "anchored":
                     continue
-                mot = st == "motoring" or (r.get("motoring") or "0") not in ("0", "")
-                d["rows"] += 1
-                d["motor" if mot else "sail"] += 1
-                sog, stw, tws, aws = fnum(r.get("sog")), fnum(r.get("stw")), fnum(r.get("tws")), fnum(r.get("aws"))
+                k = (r.get("utc") or "")[:16]
+                if len(k) < 16:
+                    continue
+                a = M.get(k)
+                if a is None:
+                    a = M[k] = [0] * 14
+                a[0] += 1
+                for idx, col in ((1, "stw"), (3, "sog"), (5, "tws"), (7, "twa"), (9, "heel")):
+                    v = fnum(r.get(col))
+                    if v is not None:
+                        a[idx] += abs(v) if col in ("twa", "heel") else v
+                        a[idx + 1] += 1
+                if st == "motoring" or (r.get("motoring") or "0") not in ("0", ""):
+                    a[11] += 1
+                sog, stw, aws = fnum(r.get("sog")), fnum(r.get("stw")), fnum(r.get("aws"))
                 if sog is not None and sog > 2:
-                    d["moving"] += 1
+                    a[13] += 1
                     if stw is not None and stw < 0.3:
-                        d["stw0"] += 1
-                    if sog > 3 and stw is not None and stw > 0.5 and k % 5 == 0:
-                        d["ratio"].append(stw / sog)
+                        a[12] += 1
                 if aws is not None:
-                    d["aws"] += 1
+                    rd[0] += 1
                     if aws > 60:
-                        d["awsbad"] += 1
-                if tws is not None and not mot and k % 5 == 0:
-                    d["tws"].append(tws)
-    out = []
-    for day in sorted(days):
-        d = days[day]
+                        rd[1] += 1
+    keys = sorted(M)
+    V = []
+    for k in keys:
+        a = M[k]
+        avg = lambda i: a[i] / a[i + 1] if a[i + 1] else None
+        V.append({"k": k, "t": int(datetime.strptime(k, "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).timestamp()),
+                  "stw": avg(1), "sog": avg(3), "tws": avg(5), "twa": avg(7), "heel": avg(9),
+                  "mot": a[11] * 2 >= a[0], "zero": a[13] >= 10 and a[12] * 2 >= a[13]})
+    # motoring found in the data
+    A = []
+    for v in V:
+        stw, twa, tws = v["stw"], v["twa"], v["tws"]
+        hit = False
+        if stw is not None and twa is not None and stw >= 2.5:
+            if twa < 38:
+                hit = True
+            elif tws is not None and tws < 14:
+                d = design_speed(tws, twa)
+                hit = stw >= max(1.35 * d, d + 1.2)
+        A.append(hit)
+    n = len(V)
+    run_ok = lambda i, j: V[j]["t"] - V[i]["t"] == (j - i) * 60      # no gap in the log between
+    last = None
+    for i in range(n):                                               # join gaps of up to 4 minutes
+        if A[i]:
+            if last is not None and 1 < i - last <= 5 and run_ok(last, i):
+                for j in range(last + 1, i):
+                    A[j] = True
+            last = i
+    i = 0
+    while i < n:                                                     # drop runs under 3 minutes
+        if not A[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and A[j + 1] and run_ok(j, j + 1):
+            j += 1
+        if j - i + 1 < 3:
+            for q in range(i, j + 1):
+                A[q] = False
+        i = j + 1
+    for v, auto in zip(V, A):
+        k = v["k"]
+        v["f"] = ("x" if k[:10] in exclude else "c" if in_ranges(k, cuts) else "m" if v["mot"]
+                  else "z" if v["zero"] else "a" if auto and not in_ranges(k, keeps) else "s")
+    mins = {v["k"]: v for v in V}
+    by_day = {}
+    for v in V:
+        by_day.setdefault(v["k"][:10], []).append(v)
+    days = []
+    for day in sorted(by_day):
+        L = by_day[day]
+        cnt = {f: sum(1 for v in L if v["f"] == f) for f in "smazcx"}
+        moving = [v for v in L if v["sog"] is not None and v["sog"] > 2]
         flags = []
-        if d["moving"] >= 300 and d["stw0"] > 0.1 * d["moving"]:
-            flags.append("Water speed read zero for {:.0f}% of the time she was moving: paddlewheel fouled or not turning.".format(100.0 * d["stw0"] / d["moving"]))
-        ratio = statistics.median(d["ratio"]) if len(d["ratio"]) >= 60 else None
+        zero = sum(1 for v in moving if v["zero"])
+        if len(moving) >= 5 and zero > 0.1 * len(moving):
+            flags.append("Water speed read zero for {:.0f}% of the time she was moving: paddlewheel fouled or not turning.".format(100.0 * zero / len(moving)))
+        rs = [v["stw"] / v["sog"] for v in moving if v["sog"] > 3 and v["stw"] and v["stw"] > 0.5]
+        ratio = statistics.median(rs) if len(rs) >= 20 else None
         if ratio and (ratio < 0.85 or ratio > 1.15):
             flags.append("Water speed averaged {:.0f}% {} GPS speed: check the log's calibration (or it was a day of strong current).".format(
                 abs(ratio - 1) * 100, "below" if ratio < 1 else "above"))
-        tws = sorted(d["tws"])
-        top = tws[int(len(tws) * 0.99)] if len(tws) >= 50 else (tws[-1] if tws else None)
+        tws = sorted(v["tws"] for v in L if v["tws"] is not None)
+        top = tws[min(len(tws) - 1, int(len(tws) * 0.99))] if tws else None
         if top and top > 45:
             flags.append("True wind up to {:.0f} kn: check the wind sensor (or there was a squall).".format(top))
-        if d["aws"] >= 300 and d["awsbad"] > 0.01 * d["aws"]:
-            flags.append("Apparent wind over 60 kn in {:.1f}% of readings: sensor glitches.".format(100.0 * d["awsbad"] / d["aws"]))
-        out.append({"day": day, "sail_h": round(d["sail"] / 3600.0, 1), "motor_h": round(d["motor"] / 3600.0, 1),
-                    "ratio": round(ratio, 3) if ratio else None,
-                    "tws_med": round(statistics.median(tws), 1) if tws else None, "tws_top": round(top, 1) if top else None,
-                    "flags": flags})
-    return out
+        rd = raw.get(day, [0, 0])
+        if rd[0] >= 300 and rd[1] > 0.01 * rd[0]:
+            flags.append("Apparent wind over 60 kn in {:.1f}% of readings: sensor glitches.".format(100.0 * rd[1] / rd[0]))
+        days.append({"day": day, "sail_h": round(cnt["s"] / 60.0, 1), "motor_h": round(cnt["m"] / 60.0, 1),
+                     "auto_h": round(cnt["a"] / 60.0, 1), "cut_h": round(cnt["c"] / 60.0, 1), "zero_h": round(cnt["z"] / 60.0, 1),
+                     "logged_h": round(len(L) / 60.0, 1), "ratio": round(ratio, 3) if ratio else None,
+                     "tws_med": round(statistics.median(tws), 1) if tws else None, "tws_top": round(top, 1) if top else None,
+                     "flags": flags, "excluded": day in exclude})
+    return mins, days
+
+
+def write_days(mins, days, folder):
+    """One small file a day for the app's timeline: every minute's averages and flag."""
+    os.makedirs(folder, exist_ok=True)
+    by_day = {}
+    for v in mins.values():
+        by_day.setdefault(v["k"][:10], []).append(v)
+    for day, L in by_day.items():
+        L.sort(key=lambda v: v["t"])
+        r1 = lambda x: None if x is None else round(x, 1)
+        d = {"day": day, "start": L[0]["t"], "t": [(v["t"] - L[0]["t"]) // 60 for v in L],
+             "stw": [r1(v["stw"]) for v in L], "sog": [r1(v["sog"]) for v in L], "tws": [r1(v["tws"]) for v in L],
+             "twa": [None if v["twa"] is None else round(v["twa"]) for v in L], "heel": [r1(v["heel"]) for v in L],
+             "f": "".join(v["f"] for v in L)}
+        tmp = os.path.join(folder, day + ".json.tmp")
+        with open(tmp, "w") as fh:
+            json.dump(d, fh, separators=(",", ":"))
+        os.replace(tmp, os.path.join(folder, day + ".json"))
 
 
 def write_json(path, obj):
@@ -446,28 +584,35 @@ def main():
     p.add_argument("--percentile", type=float, default=85)
     p.add_argument("--min-samples", type=int, default=8,
                    help="segments needed before a cell counts as measured")
-    p.add_argument("--gate-twa", type=float, default=5.0)
-    p.add_argument("--gate-tws", type=float, default=1.5)
-    p.add_argument("--gate-stw", type=float, default=0.25)
-    p.add_argument("--gate-hdg", type=float, default=5.0)
+    p.add_argument("--steady", choices=["waves", "strict"], default="waves",
+                   help="waves: the two halves of each minute must agree (seas average out); strict: little spread at all")
+    p.add_argument("--gate-twa", type=float, help="deg (waves: 6 between halves; strict: 5 spread)")
+    p.add_argument("--gate-tws", type=float, help="kn (waves: 2.0; strict: 1.5)")
+    p.add_argument("--gate-stw", type=float, help="kn (waves: 0.4; strict: 0.25)")
+    p.add_argument("--gate-hdg", type=float, help="deg (waves: 6; strict: 5)")
     p.add_argument("--offset-search", type=float, default=15.0,
                    help="range of masthead offsets to search, degrees")
     p.add_argument("--apply-offset", action="store_true",
                    help="rebuild using the solved offset instead of just reporting it")
     p.add_argument("--json", help="also write the table as JSON here (for the app)")
     p.add_argument("--exclude", default="", help="days to leave out, YYYY-MM-DD,YYYY-MM-DD (picked in the app)")
+    p.add_argument("--cfg", help="the app's choices as JSON: {exclude: [day], cuts: [[from, to]], keeps: [[from, to]]}, minutes as YYYY-MM-DDTHH:MM UTC")
+    p.add_argument("--days-dir", help="write each day's minute-by-minute timeline here (for the app)")
     args = p.parse_args()
     exclude = set(d.strip() for d in args.exclude.split(",") if d.strip())
+    cuts, keeps = [], []
+    if args.cfg and os.path.exists(args.cfg):
+        with open(args.cfg) as fh:
+            c = json.load(fh)
+        exclude |= set(c.get("exclude") or [])
+        cuts = [tuple(x) for x in c.get("cuts") or [] if len(x) == 2]
+        keeps = [tuple(x) for x in c.get("keeps") or [] if len(x) == 2]
 
-    paths, rows = load(args.log_dir, args.since, args.until)
-    days = []
-    if args.json and paths:
-        days = day_stats(args.log_dir, args.since, args.until)
-        for d in days:
-            d["excluded"] = d["day"] in exclude
-    if exclude:
-        print("Leaving out {}.".format(", ".join(sorted(exclude))))
-    all_rows, rows = rows, [r for r in rows if r["utc"][:10] not in exclude]
+    mins, days = minute_pass(args.log_dir, args.since, args.until, exclude, cuts, keeps)
+    drop = set(k for k, v in mins.items() if v["f"] in "xcmaz")
+    print("{} minutes logged; left out: {} motoring (button or rpm), {} motoring found in the data, {} log reading zero, {} cut, {} on days left out.".format(
+        len(mins), *[sum(1 for v in mins.values() if v["f"] == f) for f in "mazcx"]))
+    paths, rows = load(args.log_dir, args.since, args.until, drop)
     if not paths:
         print("No logs in {}. Nothing to build.".format(args.log_dir))
         if args.json:
@@ -481,10 +626,17 @@ def main():
             write_json(args.json, {"hours": round(len(rows) / 3600.0, 1), "status": "Too little sailing logged yet.", "days": days})
         return 1
 
-    gates = {"twa": args.gate_twa, "tws": args.gate_tws,
-             "stw": args.gate_stw, "hdg": args.gate_hdg}
-    segs_all = segments(all_rows, args.window, gates)        # every day, for the app's scatter
-    segs = [s_ for s_ in segs_all if s_["utc"][:10] not in exclude]
+    dflt = {"waves": (6.0, 2.0, 0.4, 6.0), "strict": (5.0, 1.5, 0.25, 5.0)}[args.steady]
+    gates = {"mode": args.steady,
+             "twa": dflt[0] if args.gate_twa is None else args.gate_twa, "tws": dflt[1] if args.gate_tws is None else args.gate_tws,
+             "stw": dflt[2] if args.gate_stw is None else args.gate_stw, "hdg": dflt[3] if args.gate_hdg is None else args.gate_hdg}
+    segs = segments(rows, args.window, gates)
+    for s_ in segs:                                           # mark the steady minutes used
+        v = mins.get(s_["utc"][:16])
+        if v and v["f"] == "s":
+            v["f"] = "u"
+    if args.days_dir:
+        write_days(mins, days, args.days_dir)
     print("{} steady-state segments of {}s ({:.0f}% of logged time).".format(
         len(segs), args.window, 100.0 * len(segs) * args.window / max(len(rows), 1)))
     if not segs:
@@ -528,15 +680,16 @@ def main():
                "src": [[table[w][a][1] for a in TWA_BINS] for w in TWS_BINS],
                "n": [[len(cells.get((w, a), [])) for a in TWA_BINS] for w in TWS_BINS],
                "first": os.path.basename(paths[0])[6:16], "last": os.path.basename(paths[-1])[6:16],
-               "days": days, "excluded": sorted(exclude)}
+               "days": days, "excluded": sorted(exclude), "steady": args.steady,
+               "cuts": len(cuts), "keeps": len(keeps)}
         # every steady minute, for the scatter: [tws, twa, stw, day index, tack]
         di = {d["day"]: i for i, d in enumerate(days)}
         for d in days:
             d["segs"] = 0
-        for s_ in segs_all:
+        for s_ in segs:
             if s_["utc"][:10] in di:
                 days[di[s_["utc"][:10]]]["segs"] += 1
-        pts = segs_all if len(segs_all) <= 5000 else [segs_all[int(i * len(segs_all) / 5000.0)] for i in range(5000)]
+        pts = segs if len(segs) <= 5000 else [segs[int(i * len(segs) / 5000.0)] for i in range(5000)]
         out["pts"] = [[round(s_["tws"], 1), round(s_["twa"]), round(s_["stw"], 2), di.get(s_["utc"][:10], -1), s_["tack"]] for s_ in pts]
         write_json(args.json, out)
     print("\nWrote {} ({}/{} cells measured, {:.0f}th percentile).".format(
