@@ -65,6 +65,8 @@ ESTIMATED = {
 # ---------------------------------------------------------------------------
 
 _EPOCH = {}
+CACHE_V = 2                                # bump to make the cache be read afresh
+_KEY_OK = __import__("re").compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d$").match   # a log line damaged by a power cut can hold anything
 
 
 def minute_epoch(key):
@@ -98,7 +100,7 @@ def read_log(path, drop=None, rows=True):
                 continue
             utc = r.get("utc") or ""
             k = utc[:16]
-            if len(k) < 16:
+            if not _KEY_OK(k):
                 continue
             mot = st == "motoring" or (r.get("motoring") or "0") not in ("0", "")
             stw, sog, tws, twa = fnum(r.get("stw")), fnum(r.get("sog")), fnum(r.get("tws")), fnum(r.get("twa"))
@@ -456,7 +458,7 @@ def classify(M, raw, exclude=(), cuts=(), keeps=()):
          c  cut in the app            x  the whole day left out in the app
        'keeps' (also from the app) clear an 'a'. raw: {day: [aws readings,
        over 60 kn]}. Returns (minutes, days)."""
-    keys = sorted(M)
+    keys = sorted(k for k in M if _KEY_OK(k))
     V = []
     for k in keys:
         a = M[k]
@@ -631,7 +633,7 @@ def main():
             try:
                 with open(cfile(path)) as fh:
                     c = json.load(fh)
-                if c.get("sig") != sig(path):
+                if c.get("sig") != sig(path) or c.get("v") != CACHE_V:
                     c = None
             except (OSError, ValueError):
                 c = None
@@ -641,7 +643,7 @@ def main():
             except Exception as exc:                     # one bad file mustn't sink the build
                 print("Skipped {}: {!r}".format(os.path.basename(path), exc))
                 continue
-            c = {"sig": sig(path), "mins": mins_f, "aws": aws_f, "segs": {}}
+            c = {"v": CACHE_V, "sig": sig(path), "mins": mins_f, "aws": aws_f, "segs": {}}
             if cache:
                 with open(cfile(path), "w") as fh:
                     json.dump(c, fh, separators=(",", ":"))
