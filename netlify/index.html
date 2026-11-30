@@ -496,6 +496,8 @@ body.full-map .alarm-banner { top:env(safe-area-inset-top); }
 .wm-title svg { width:14px; height:14px; flex:none; }
 .wm-side { position:absolute; top:calc(env(safe-area-inset-top) + 8px); right:10px; z-index:810; width:54px; padding:12px 0 12px; border-radius:27px; display:flex; flex-direction:column; align-items:center; gap:6px; font-size:11px; font-weight:600; line-height:1.15; text-align:center; box-shadow:0 2px 10px rgba(0,0,0,.18); }
 .wm-side svg { width:26px; height:26px; }
+.bs-card { margin-bottom:12px; }
+.bs-card .note { margin:6px 4px 0; }
 .wm-radar { position:absolute; left:50%; transform:translateX(-50%); top:calc(env(safe-area-inset-top) + 58px); z-index:806; display:flex; align-items:center; gap:8px; padding:5px 11px 5px 5px; max-width:calc(100% - 150px); border-radius:22px; box-shadow:0 2px 10px rgba(0,0,0,.18); white-space:nowrap; }
 .wm-radar[hidden] { display:none; }
 .wm-radar button { width:32px; height:32px; border-radius:16px; background:rgba(255,255,255,.18); color:#fff; font-size:13px; flex:none; }
@@ -856,6 +858,10 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
     <!-- INSTRUMENTS -->
     <section class="view scroll" id="view-instruments">
       <div class="stale-note" id="telStale">The Vesper looks to be off — showing the last values received.</div>
+      <div class="bs-card">
+        <div class="seg" id="bsSeg"><button data-s="sailing" onclick="bsSet('sailing')">Sailing</button><button data-s="motoring" onclick="bsSet('motoring')">Motoring</button><button data-s="anchored" onclick="bsSet('anchored')">Anchored</button></div>
+        <p class="note" id="bsNote"></p>
+      </div>
       <div class="card rose-wrap">
         <svg class="rose" viewBox="0 0 250 250">
           <circle class="ring" cx="125" cy="125" r="108"/>
@@ -2069,6 +2075,37 @@ function pickRode(ft) { setup.rode = ft; renderSetup(); }
 function setupNext() { if (setup.lat === null) return; setup.step++; renderSetup(); }
 function setupBack() { setup.step--; renderSetup(); }
 
+// ─── Sailing / Motoring / Anchored ──────────────────────────────────
+// For the polar (only sailing time teaches it), the logbook and the cabin
+// display. The app writes boatstate/<vessel> want/wantAt; the Pi (polar
+// logger, boatstate.py) checks every 30 s, applies it and reports the state
+// in effect (state/since/src). The cabin display's buttons still work, the
+// newest change wins, and the Pi switches to Sailing by itself when she
+// moves off still marked Anchored, and to Anchored when she stays put.
+const BS = { f: null, want: null, wantAt: 0, t: null };
+async function bsLoad() {
+  try { const r = await fetch(`${FSB}/boatstate/${VESSEL}`, { cache: 'no-store' }); BS.f = r.ok ? (await r.json()).fields || {} : {}; } catch (e) {}
+  bsPaint();
+}
+function bsPaint() {
+  const el = $('bsSeg'); if (!el) return;
+  const f = BS.f || {}, state = str(f.state), since = num(f.since) || 0, src = str(f.src);
+  const want = BS.want || str(f.want), wantAt = BS.wantAt || num(f.wantAt) || 0;
+  const pending = want && want !== state && wantAt > since + 1000 && Date.now() - wantAt < 10 * 60000;
+  const shown = pending ? want : state;
+  el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === shown));
+  const when = since ? new Date(since).toLocaleString('en-US', new Date(since).toDateString() === new Date().toDateString() ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  const who = { app: 'in the app', auto: 'automatically', frame: 'on the cabin display' }[src] || '';
+  $('bsNote').textContent = pending ? 'Sending to the boat… the Pi picks it up within half a minute.'
+    : state ? `${state[0].toUpperCase() + state.slice(1)}${when ? ' since ' + when : ''}${who ? ', set ' + who : ''}. Only sailing time teaches her polar; the Pi switches to Sailing by itself when she moves off, and to Anchored when she stays put.`
+    : 'The boat hasn’t reported its state yet (it does once the Pi has the update).';
+}
+async function bsSet(s, quiet) {
+  BS.want = s; BS.wantAt = Date.now(); bsPaint();
+  const ok = await fsPatch('boatstate', { want: fS(s), wantAt: fI(BS.wantAt) });
+  if (!ok) { if (!quiet) toast('Not sent: this phone needs to sign in (Boat tab).'); BS.want = null; bsPaint(); return; }
+  clearTimeout(BS.t); BS.t = setTimeout(() => { BS.want = null; bsLoad(); }, 35000);
+}
 async function startWatch() {
   const ok = await writeAlarms({
     anchorLat: fD(setup.lat), anchorLon: fD(setup.lon), radius: fI(setup.radius),
@@ -2080,6 +2117,7 @@ async function startWatch() {
   S.cfg.radius = fI(setup.radius); S.cfg.rodeOutFt = fD(setup.rode);
   clearAlarm(); resetTrail(); saveLocalAnchor();
   closeSetup(); drawAnchor(); fitAll(); paintAll(); syncWake(); unlockAudio();
+  bsSet('anchored', true);                     // anchored for the polar, logbook and cabin display too
   toast('Anchor watch is on');
 }
 async function saveAdjust() {
@@ -7039,6 +7077,7 @@ function showView(v) {
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
   if (v === 'anchor') setTimeout(() => map.invalidateSize(), 50);
   if (v === 'boat') { paintBoat(); loadFrameMode(); loadCam(); lbLoad(); polLoad(); setTimeout(paintScreenDiag, 50); }
+  if (v === 'instruments') { bsLoad(); clearInterval(BS.poll); BS.poll = setInterval(() => { if ($('view-instruments').classList.contains('active')) bsLoad(); else clearInterval(BS.poll); }, 30000); }
   if (v === 'valid') loadValid(false);
   if (v === 'brief') loadBrief(false);
   if (v === 'marine') loadMarine(false);

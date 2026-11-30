@@ -177,12 +177,13 @@ def thin(track, n):
 
 
 class Logbook:
-    def __init__(self, folder="~/logbook", upload=True, on_trip_end=None):
+    def __init__(self, folder="~/logbook", upload=True, on_trip_end=None, on_trip_start=None):
         self.dir = os.path.expanduser(folder)
         self.tdir = os.path.join(self.dir, "tracks")
         os.makedirs(self.tdir, exist_ok=True)
         self.lock = threading.RLock()
         self.on_trip_end = on_trip_end
+        self.on_trip_start = on_trip_start
         self.trip = None
         self.rest = None          # [lat, lon, t] where she was resting
         self.rest_in = None       # last time she was within STILL_M of it
@@ -364,6 +365,11 @@ class Logbook:
         self._mark("index", tid)
         self._save(force=True)
         log("trip started ({}) {}".format(why, time.strftime("%Y-%m-%d %H:%M", time.localtime(t0))))
+        if self.on_trip_start:
+            try:
+                self.on_trip_start(why)
+            except Exception as exc:
+                log("trip-start hook: {!r}".format(exc))
 
     def _point(self, now, lat, lon, sog, m):
         t = self.trip
