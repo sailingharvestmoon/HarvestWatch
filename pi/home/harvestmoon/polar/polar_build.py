@@ -221,6 +221,8 @@ def segments(c, window, gates):
                 ok = abs((h1 - h2 + 180.0) % 360.0 - 180.0) <= gates["hdg"] and hstd(i, j) <= 15.0
         else:
             ok = sd("a", i, j) <= gates["twa"] and sd("w", i, j) <= gates["tws"] and sd("s", i, j) <= gates["stw"] and hstd(i, j) <= gates["hdg"]
+        if ok and mean("s", i, j) < 0.8:          # not sailing: becalmed, or the log stuck
+            ok = False
         if not ok:
             i += 1
             continue
@@ -305,7 +307,8 @@ def asymmetry(segs, offset):
     for stbd, port in cells.values():
         if len(stbd) >= 3 and len(port) >= 3:
             a, b = statistics.mean(stbd), statistics.mean(port)
-            diffs.append(abs(a - b) / ((a + b) / 2))
+            if a + b > 0.5:
+                diffs.append(abs(a - b) / ((a + b) / 2))
     if len(diffs) < 3:
         return None, 0
     return statistics.mean(diffs) * 100, len(diffs)
@@ -618,7 +621,7 @@ def main():
     cache = os.path.expanduser(args.cache) if args.cache else None
     if cache:
         os.makedirs(cache, exist_ok=True)
-    gkey = json.dumps(gates, sort_keys=True) + str(args.window)
+    gkey = json.dumps(gates, sort_keys=True) + str(args.window) + "segs-v2"   # bump with any change to segments()
 
     def cfile(path):
         return os.path.join(cache, os.path.basename(path) + ".json") if cache else None

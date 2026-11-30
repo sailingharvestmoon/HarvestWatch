@@ -59,7 +59,7 @@ VESSEL_ID = os.environ.get("VESSEL_ID", "harvest-moon").strip()
 FS = "https://firestore.googleapis.com/v1/projects/{}/databases/(default)/documents".format(PROJECT_ID)
 PERCENTILE = 70
 DAILY_HOUR = 4
-BUILD_VERSION = 5          # bump when polar_build.py changes how it reads the logs: rebuilds at once
+BUILD_VERSION = 6          # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):
