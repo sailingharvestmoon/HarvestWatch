@@ -261,6 +261,8 @@ input[type=range]::-moz-range-thumb { width:28px; height:28px; border-radius:50%
 .pd-sel b { flex:1; min-width:120px; font-variant-numeric:tabular-nums; }
 .pd-sel .btn { padding:8px 12px; }
 .pd-row small.pd-warn { color:var(--warn); margin-top:3px; }
+.pd-row small.pd-old { color:var(--amber); }
+.pd-before .txt b { color:var(--muted); }
 .pd-flag { color:var(--warn); font-size:13px; }
 
 /* ═══ INSTRUMENTS ══════════════════════════════════════════════ */
@@ -5474,7 +5476,8 @@ function paintPolar() {
   const el = $('polCard'); if (!el) return;
   const D = LPOL.d, ok = lpolOk(), T = PX_POLAR.tws, A = PX_POLAR.twa, i = Math.max(0, T.indexOf(POLV.tws));
   const des = PX_POLAR.v[i], lrn = ok ? D.v[i] : null, src = ok && D.src ? D.src[i] : [];
-  const vmax = Math.max(4, ...des, ...(lrn || [])), R = Math.ceil(vmax / 2) * 2;
+  const old = lpolGood(LPOL.b) ? LPOL.b.v[i] : null;
+  const vmax = Math.max(4, ...des, ...(lrn || []), ...(old || [])), R = Math.ceil(vmax / 2) * 2;
   const cx = 24, cy = 150, rad = 128, pt = (a, v) => [cx + rad * v / R * Math.sin(a * Math.PI / 180), cy - rad * v / R * Math.cos(a * Math.PI / 180)];
   let g = '';
   for (let v = 2; v <= R; v += 2) {
@@ -5484,17 +5487,18 @@ function paintPolar() {
   for (let a = 30; a < 180; a += 30) { const [x2, y2] = pt(a, R); g += `<line x1="${cx}" y1="${cy}" x2="${x2}" y2="${y2}" stroke="var(--line)"/><text x="${cx + (rad + 10) * Math.sin(a * Math.PI / 180)}" y="${cy - (rad + 10) * Math.cos(a * Math.PI / 180) + 3}" text-anchor="middle">${a}°</text>`; }
   const line = (v, attrs) => `<path d="${A.map((a, j) => (j ? 'L' : 'M') + pt(a, v[j]).map(n => n.toFixed(1)).join(' ')).join('')}" fill="none" ${attrs}/>`;
   g += line(des, `stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"`);
+  if (old) g += line(old, `stroke="var(--amber)" stroke-width="1.8" stroke-dasharray="1.5 3" stroke-linecap="round"`);
   if (lrn) {
     g += line(lrn, `stroke="var(--accent)" stroke-width="2.2"`);
     A.forEach((a, j) => { if (src[j] === 'M') { const [x, y] = pt(a, lrn[j]); g += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.2"/>`; } });
   }
   const cap = ok
-    ? `Learned from ${D.hours} h of sailing${D.first ? ` (${D.first === D.last ? D.first : D.first + ' to ' + D.last})` : ''}: ${D.measured} of ${D.cells} cells measured (dots), the rest the design (dashed) scaled ×${(D.ratio || 1).toFixed(2)} to match her. Speeds are the 70th percentile, an ordinary day rather than her best. Rebuilt ${ago(D.at)}; the passage router sails on it.`
+    ? `Learned from ${D.hours} h of sailing${D.learn_from ? ` since the new propeller (${D.learn_from})` : D.first ? ` (${D.first === D.last ? D.first : D.first + ' to ' + D.last})` : ''}: ${D.measured} of ${D.cells} cells measured (dots), the rest the design (dashed) scaled ×${(D.ratio || 1).toFixed(2)} to match her. Speeds are the 70th percentile, an ordinary day rather than her best.${old ? ` The dotted line is the old propeller (${LPOL.b.hours} h before ${D.learn_from}).` : ''} Rebuilt ${ago(D.at)}; the passage router sails on it.`
     : D ? `${esc(D.status === 'ok' ? `Only ${D.measured} cells measured so far.` : D.status || 'Not built yet.')}${D.hours ? ` ${D.hours} h of sailing logged.` : ''} Until enough is measured the router uses the IP380 design polar (dashed). The Pi rebuilds hers after every trip and each morning.`
     : `The IP380 design estimate (dashed). The Pi learns her own from the logs as you sail and rebuilds it after every trip and each morning; it shows here once a few cells are measured.`;
   el.innerHTML = `<div class="pol-top"><small>True wind, kn</small><div class="seg pol-seg">${T.map(w => `<button class="${w === T[i] ? 'on' : ''}" onclick="POLV.tws=${w};paintPolar()">${w}</button>`).join('')}</div></div>`
     + `<svg class="lb-graph" viewBox="0 0 190 300" style="display:block;margin:6px auto 0;max-width:230px;width:60%">${g}</svg>`
-    + `<div class="lb-key" style="justify-content:center"><span><i style="background:var(--accent)"></i>Hers</span><span><i style="background:var(--faint)"></i>Design</span></div>`
+    + `<div class="lb-key" style="justify-content:center"><span><i style="background:var(--accent)"></i>${D && D.learn_from ? 'New prop' : 'Hers'}</span>${old ? '<span><i style="background:var(--amber)"></i>Old prop</span>' : ''}<span><i style="background:var(--faint)"></i>Design</span></div>`
     + `<p class="note" style="margin:8px 0 0">${cap}</p>`
     + (D && D.days && D.days.length ? `<button class="btn block" style="margin-top:10px" onclick="openPolData()">Check the data (${D.days.length} day${D.days.length === 1 ? '' : 's'}${D.days.some(d => d.flags && d.flags.length) ? ', some with warnings' : ''}) ›</button>` : '');
 }
@@ -5513,7 +5517,7 @@ async function pdCfg() {
   try {
     const r = await fetch(`${FSB}/polars/${VESSEL}-cfg`, { cache: 'no-store' });
     const f = r.ok ? (await r.json()).fields || {} : {};
-    PD.ex = new Set(str(f.exclude).split(',').filter(Boolean)); PD.cuts = pdRng(str(f.cuts)); PD.keeps = pdRng(str(f.keeps));
+    PD.ex = new Set(str(f.exclude).split(',').filter(Boolean)); PD.cuts = pdRng(str(f.cuts)); PD.keeps = pdRng(str(f.keeps)); PD.since = str(f.since);
   } catch (e) { PD.ex = PD.ex || new Set(); }
   PD.cfgAt = Date.now(); PD.dirty = false;
 }
@@ -5537,8 +5541,8 @@ function paintPolData() {
   const T = PX_POLAR.tws, A = PX_POLAR.twa, i = Math.max(0, T.indexOf(POLV.tws)), tw = T[i];
   const near = v => T.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, T[0]);
   const P = (D.pts || []).filter(p => near(p[0]) === tw && Math.abs(p[0] - tw) <= 1.5);
-  const lrn = lpolOk() ? D.v[i] : null, des = PX_POLAR.v[i];
-  const vmax = Math.ceil(Math.max(4, ...des, ...(lrn || []), ...P.map(p => p[2])) + .5);
+  const lrn = lpolOk() ? D.v[i] : null, des = PX_POLAR.v[i], oldv = lpolGood(LPOL.b) ? LPOL.b.v[i] : null;
+  const vmax = Math.ceil(Math.max(4, ...des, ...(lrn || []), ...(oldv || []), ...P.map(p => p[2])) + .5);
   const W = 340, H = 200, l = 28, r = 14, top = 8, bot = 22, x = a => l + (a - 40) / 140 * (W - l - r), y = v => top + (1 - v / vmax) * (H - top - bot);
   let g = '';
   for (let v = 0; v <= vmax; v += vmax > 8 ? 2 : 1) g += `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${l - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`;
@@ -5547,7 +5551,7 @@ function paintPolData() {
     return `<circle cx="${x(p[1]).toFixed(1)}" cy="${y(p[2]).toFixed(1)}" r="${hi ? 3.6 : 2.6}" fill="${hi ? 'var(--amber)' : 'var(--accent)'}" fill-opacity="${hi ? 1 : .45}"/>`; });
   const line = (v, at) => `<path d="${A.map((a, j) => (j ? 'L' : 'M') + x(a).toFixed(1) + ' ' + y(v[j]).toFixed(1)).join('')}" fill="none" ${at}/>`;
   const chart = `<svg class="lb-graph" viewBox="0 0 ${W} ${H}" width="100%">${g}${dots.filter((_, k) => P[k][3] !== PD.sel).join('')}`
-    + line(des, 'stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"') + (lrn ? line(lrn, 'stroke="var(--ink)" stroke-width="2"') : '') + dots.filter((_, k) => P[k][3] === PD.sel).join('') + '</svg>';
+    + line(des, 'stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"') + (oldv ? line(oldv, 'stroke="var(--amber)" stroke-width="1.8" stroke-dasharray="1.5 3" stroke-linecap="round"') : '') + (lrn ? line(lrn, 'stroke="var(--ink)" stroke-width="2"') : '') + dots.filter((_, k) => P[k][3] === PD.sel).join('') + '</svg>';
   const off = D.offset;
   const mast = off == null ? 'There aren’t yet enough tacks in the same conditions to check the wind instrument’s alignment (it compares port with starboard).'
     : Math.abs(off) < 1 ? 'Port and starboard agree, so the wind instrument looks lined up.'
@@ -5556,10 +5560,12 @@ function paintPolData() {
   el.innerHTML = `<div class="card pad"><b>${D.status === 'ok' ? `${D.segments} steady minutes from ${D.hours} h of sailing` : esc(D.status || '')}</b>`
     + `<p class="note" style="margin:6px 0 0">A steady minute is one where the boat speed, the wind and the heading held steady${D.steady === 'waves' ? ' (each half of the minute averaging the same, so the seas cancel out)' : ''}. Only those can show what she does in a given wind; tacks, shifts and speeding up or slowing down would blur it. `
     + `Left out: ${pdH(Math.round(tot('auto_h') * 10) / 10)} the Pi found was motoring, ${pdH(Math.round(tot('motor_h') * 10) / 10)} marked motoring with the button${tot('cut_h') ? `, ${pdH(Math.round(tot('cut_h') * 10) / 10)} you cut` : ''}. Built ${ago(D.at)}. ${esc(mast)}</p></div>`
+    + `<div class="section-title">Learning from</div><div class="list"><div class="row"><div class="txt"><b>Sailing from this day on</b><small style="white-space:normal">The new propeller (Max-Prop) first sailed on 23 Oct; days before it make the old-propeller polar, kept for comparison.</small></div>`
+    + `<input type="date" class="text-in" style="width:150px" value="${esc(PD.since && PD.since !== 'all' ? PD.since : D.learn_from || '2026-10-23')}" onchange="PD.since=this.value||'all';PD.dirty=true;paintPolData()"></div></div>`
     + `<div class="section-title">Steady minutes at ${tw} kn true wind</div><div class="card pad">`
     + `<div class="seg pol-seg" style="margin-bottom:8px">${T.map(w => `<button class="${w === tw ? 'on' : ''}" onclick="POLV.tws=${w};paintPolData()">${w}</button>`).join('')}</div>`
     + (P.length ? chart : '<p class="note" style="padding:20px 0;text-align:center">No steady sailing logged near this wind speed yet.</p>')
-    + `<div class="lb-key"><span><i style="background:var(--accent);opacity:.6;height:6px;width:6px;border-radius:3px"></i>One steady minute</span><span><i style="background:var(--ink)"></i>Her polar</span><span><i style="background:var(--faint)"></i>Design</span></div>`
+    + `<div class="lb-key"><span><i style="background:var(--accent);opacity:.6;height:6px;width:6px;border-radius:3px"></i>One steady minute</span><span><i style="background:var(--ink)"></i>Her polar</span>${oldv ? '<span><i style="background:var(--amber)"></i>Old prop</span>' : ''}<span><i style="background:var(--faint)"></i>Design</span></div>`
     + `<p class="note" style="margin:8px 0 0">Boat speed through the water against true wind angle. Her polar sits at the 70th percentile of the dots in each cell; dots far below the rest are worth a look.</p></div>`
     + `<div class="section-title">Days</div><div class="list">`
     + (days.length ? [...days].map((d, k) => [d, k]).reverse().map(([d, k]) => {
@@ -5570,7 +5576,7 @@ function paintPolData() {
         if (d.motor_h) bits.push(`${pdH(d.motor_h)} motoring`);
         if (d.cut_h) bits.push(`${pdH(d.cut_h)} cut`);
         if (d.ratio) bits.push(`water/GPS ${Math.round(d.ratio * 100)}%`);
-        return `<div class="row pd-row"><div class="txt" onclick="pdOpenDay('${d.day}')"><b>${pdDay(d.day)}${d.flags.length ? ' <span class="pd-flag">⚠</span>' : ''} <span class="chev">›</span></b>`
+        return `<div class="row pd-row${d.before ? ' pd-before' : ''}"><div class="txt" onclick="pdOpenDay('${d.day}')"><b>${pdDay(d.day)}${d.flags.length ? ' <span class="pd-flag">⚠</span>' : ''} <span class="chev">›</span></b>${d.before ? '<small class="pd-old">Before the new propeller: in the old-propeller polar only</small>' : ''}`
           + `<small>${bits.join(' · ')}</small>` + d.flags.map(f => `<small class="pd-warn">${esc(f)}</small>`).join('') + '</div>'
           + `<label class="switch"><input type="checkbox" ${use ? 'checked' : ''} onchange="pdUse('${d.day}', this.checked)"><span></span></label></div>`;
       }).join('') : '<div class="row"><div class="txt"><small>No days logged yet.</small></div></div>')
@@ -5671,7 +5677,7 @@ function pdUnmark(kind, a, b) {
 }
 async function savePolData() {
   const j = R => R.map(c => c.join('/')).join(';');
-  const ok = await fsSend(`${FSB}/polars/${VESSEL}-cfg`, { exclude: fS([...PD.ex].sort().join(',')), cuts: fS(j(PD.cuts)), keeps: fS(j(PD.keeps)), rebuildAt: fI(Date.now()) });
+  const ok = await fsSend(`${FSB}/polars/${VESSEL}-cfg`, { exclude: fS([...PD.ex].sort().join(',')), cuts: fS(j(PD.cuts)), keeps: fS(j(PD.keeps)), since: fS(PD.since || ''), rebuildAt: fI(Date.now()) });
   if (!ok) { toast('Not saved: this phone needs to sign in (Boat tab).'); return; }
   PD.dirty = false; paintPolData();
   toast('Saved. The Pi rebuilds within about 5 minutes.', 3500);
@@ -6048,24 +6054,32 @@ function pxBin(arr, x) {                       // [index, fraction] with arr[i] 
 // percentile of measured speed in each cell, unmeasured cells from the design
 // estimate scaled to how she compares). Used once enough cells are measured,
 // unless "Design" is picked in the router's settings.
-const LPOL = { d: null, at: 0, p: null };
+// Since the Max-Prop (first sail 23 Oct) the Pi learns only from then on;
+// the sailing before makes a second polar (polars/<vessel>-before): the old
+// propeller's, slower, kept for comparison and used by the router until the
+// new one has enough measured.
+const LPOL = { d: null, b: null, at: 0, p: null };
 function lpolLoad(force) {
   if (!force && LPOL.p && Date.now() - LPOL.at < 10 * 60000) return LPOL.p;
   LPOL.at = Date.now();
-  LPOL.p = fetch(`${FSB}/polars/${VESSEL}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
-    .then(j => { const d = j && JSON.parse(str((j.fields || {}).data) || 'null'); if (d) LPOL.d = d; return LPOL.d; })
-    .catch(() => LPOL.d);
+  const get = k => fetch(`${FSB}/polars/${VESSEL}${k}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+    .then(j => j && JSON.parse(str((j.fields || {}).data) || 'null')).catch(() => null);
+  LPOL.p = Promise.all([get(''), get('-before')]).then(([d, b]) => { if (d) LPOL.d = d; if (b) LPOL.b = b; return LPOL.d; });
   return LPOL.p;
 }
-function lpolOk() {
-  const d = LPOL.d;
-  return !!(d && d.status === 'ok' && d.measured >= 6 && Array.isArray(d.v) && d.v.length === PX_POLAR.tws.length
+const lpolGood = d => !!(d && d.status === 'ok' && d.measured >= 6 && Array.isArray(d.v) && d.v.length === PX_POLAR.tws.length
     && d.v.every(r => Array.isArray(r) && r.length === PX_POLAR.twa.length && r.every(x => x > 0 && x < 20)));
-}
+const lpolOk = () => lpolGood(LPOL.d);
 let pxPolarTab = PX_POLAR;
 const pxLearned = () => pxPolarTab !== PX_POLAR;
-function pxPolarPick() { pxPolarTab = pxR('polar') !== 'design' && lpolOk() ? LPOL.d : PX_POLAR; return pxPolarTab; }
-const pxPolarName = () => pxLearned() ? 'her own polar, learned from the logs' : 'the IP380 design polar';
+function pxPolarPick() {
+  const use = pxR('polar') !== 'design';
+  pxPolarTab = use && lpolOk() ? LPOL.d : use && lpolGood(LPOL.b) ? LPOL.b : PX_POLAR;
+  return pxPolarTab;
+}
+const pxPolarName = () => pxPolarTab === PX_POLAR ? 'the IP380 design polar'
+  : pxPolarTab === LPOL.b ? 'her polar from before the new propeller (the new one hasn’t enough measured yet)'
+  : 'her own polar, learned from the logs' + (LPOL.d && LPOL.d.learn_from ? ' since the new propeller' : '');
 function pxPolar(tws, twa) {
   if (!(tws > 0) || !(twa >= 45)) return 0;
   const P = pxPolarTab, k = tws < P.tws[0] ? tws / P.tws[0] : 1;
@@ -6624,9 +6638,11 @@ function pxPaintLimits() {
     ? `The router sails each model’s wind on ${pxPolarName()}, with RTOFS ocean currents (the Gulf Stream included), clear of land${PX.depthOk ? `, of water shallower than ${pxR('minDepth')} ft (NOAA ETOPO 2022 depths, shaded red on the chart; a 15-second survey grid, so not every rock or bar is in it)` : ''} and of the keep-out areas drawn off Hatteras, Cape Lookout and Cape Fear. Points you add between start and finish are passed in order. Start and finish in open water, outside any cut. Use it as a cross-check on the official forecast and the rally’s weather briefing, not a go/no-go.`
     : `Each departure is routed on each model: ${pxPolarName()}, RTOFS ocean currents, clear of land${PX.depthOk ? `, of water shallower than ${pxR('minDepth')} ft (NOAA ETOPO 2022 depths, shaded red)` : ''} and of the keep-out areas drawn off Hatteras, Cape Lookout and Cape Fear. Use it as a cross-check on the official forecast and the rally’s weather briefing, not a go/no-go.`;
   pxPolarPick();
-  const D = LPOL.d, ok = lpolOk(), lrn = pxLearned();
-  const polRow = `<div class="row"><div class="txt"><b>Polar</b><small>${ok
-      ? `Learned from ${D.hours} h of sailing: ${D.measured} of ${D.cells} cells measured${D.ratio ? `, she sails ${Math.abs(Math.round((D.ratio - 1) * 100))}% ${D.ratio >= 1 ? 'faster' : 'slower'} than the design there` : ''}. The rest is the design, scaled to match`
+  const D0 = LPOL.d, useB = pxPolarTab === LPOL.b && !!LPOL.b, D = useB ? LPOL.b : D0, ok = lpolOk() || useB, lrn = pxLearned();
+  const polRow = `<div class="row"><div class="txt"><b>Polar</b><small>${useB
+      ? `From before the new propeller: ${D.hours} h, ${D.measured} cells measured. The new propeller's has ${D0 ? D0.measured || 0 : 0} so far; it takes over at 6`
+      : ok
+      ? `Learned from ${D.hours} h of sailing${D.learn_from ? ` since the new propeller (${D.learn_from})` : ''}: ${D.measured} of ${D.cells} cells measured${D.ratio ? `, she sails ${Math.abs(Math.round((D.ratio - 1) * 100))}% ${D.ratio >= 1 ? 'faster' : 'slower'} than the design there` : ''}. The rest is the design, scaled to match`
       : D ? `Design estimate. ${esc(D.status === 'ok' ? `Only ${D.measured} cells measured so far` : D.status || '')}${D.hours ? ` (${D.hours} h of sailing logged)` : ''} — the Pi learns hers as you sail`
       : 'Design estimate. The Pi learns her own polar from the logs as you sail'}</small></div>`
     + (ok ? `<div class="seg" style="width:160px;"><button class="${lrn ? 'on' : ''}" onclick="pxSetPolar('learned')">Learned</button><button class="${lrn ? '' : 'on'}" onclick="pxSetPolar('design')">Design</button></div>` : '') + '</div>';

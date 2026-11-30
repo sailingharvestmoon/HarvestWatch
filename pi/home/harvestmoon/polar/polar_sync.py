@@ -58,8 +58,14 @@ PROJECT_ID = os.environ.get("PROJECT_ID", "harvest-moon-watch").strip()
 VESSEL_ID = os.environ.get("VESSEL_ID", "harvest-moon").strip()
 FS = "https://firestore.googleapis.com/v1/projects/{}/databases/(default)/documents".format(PROJECT_ID)
 PERCENTILE = 70
+# Learn only from this day on: the first sail with the Max-Prop 3 (it has far
+# less drag under sail than the old propeller). The app can change it (cfg
+# field "since"; "all" for every day). Sailing before it makes a second polar,
+# polars/<vessel>-before: the old propeller, kept for comparison and as the
+# router's fallback until the new one has enough measured.
+LEARN_FROM_DEFAULT = "2026-10-23"
 DAILY_HOUR = 4
-BUILD_VERSION = 7          # bump when polar_build.py changes how it reads the logs: rebuilds at once
+BUILD_VERSION = 8          # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):
@@ -71,6 +77,8 @@ class PolarSync:
         self.log_dir = os.path.expanduser(log_dir)
         self.json = os.path.join(folder, "polar.json")
         self.pol = os.path.join(folder, "polar_auto.pol")
+        self.json_b = os.path.join(folder, "polar_before.json")
+        self.pol_b = os.path.join(folder, "polar_before.pol")
         self.out = os.path.join(folder, "polar_build.log")
         self.cfg_path = os.path.join(folder, "polar_cfg.json")
         self.days_dir = os.path.join(folder, "polar_days")
@@ -137,10 +145,10 @@ class PolarSync:
             return                            # offline: keep the last copy
         sv = lambda k: f.get(k, {}).get("stringValue") or ""
         ex = ",".join(sorted(d for d in sv("exclude").split(",") if d.strip()))
-        cuts, keeps = sv("cuts"), sv("keeps")
+        cuts, keeps, since = sv("cuts"), sv("keeps"), sv("since")
         ask = int(f.get("rebuildAt", {}).get("integerValue") or 0)
-        if (ex, cuts, keeps) != (self.st.get("exclude", ""), self.st.get("cuts", ""), self.st.get("keeps", "")) or ask > self.st.get("asked", 0):
-            self.st.update(exclude=ex, cuts=cuts, keeps=keeps, asked=ask)
+        if (ex, cuts, keeps, since) != (self.st.get("exclude", ""), self.st.get("cuts", ""), self.st.get("keeps", ""), self.st.get("since", "")) or ask > self.st.get("asked", 0):
+            self.st.update(exclude=ex, cuts=cuts, keeps=keeps, since=since, asked=ask)
             self._save()
             self.request("asked from the app")
 
@@ -169,6 +177,17 @@ class PolarSync:
                 self._upload(m)
             if now >= self.next_up:
                 self._upload_days()
+            if now >= self.next_up and os.path.exists(self.json_b):
+                mb = os.path.getmtime(self.json_b)
+                if mb > self.st.get("uploaded_b", 0):
+                    try:
+                        with open(self.json_b) as fh:
+                            self._patch("polars/{}-before".format(VESSEL_ID), fh.read())
+                        self.st["uploaded_b"] = mb
+                        self._save()
+                        log("sent the before-the-prop polar to the app")
+                    except Exception as exc:
+                        log("before polar not sent: {}".format(exc))
 
     def _status(self, **kw):
         """What the last build did, for checking from afar: polars/<vessel>-status."""
@@ -183,6 +202,10 @@ class PolarSync:
         except Exception as exc:
             log("status not sent: {}".format(exc))
 
+    def learn_from(self):
+        v = (self.st.get("since") or LEARN_FROM_DEFAULT).strip()
+        return None if v == "all" or len(v) != 10 else v
+
     def _build(self, why):
         log("rebuilding ({})".format(why))
         t0 = time.time()
@@ -193,6 +216,9 @@ class PolarSync:
         cmd = [sys.executable, os.path.join(HERE, "polar_build.py"), "--log-dir", self.log_dir,
                "--out", self.pol, "--json", self.json, "--percentile", str(PERCENTILE),
                "--cfg", self.cfg_path, "--days-dir", self.days_dir, "--cache", self.cache]
+        lf = self.learn_from()
+        if lf:
+            cmd += ["--learn-from", lf]
         try:
             with open(self.out, "w") as fh:
                 r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=3600,
@@ -208,6 +234,7 @@ class PolarSync:
                     d.get("status"), d.get("measured", 0), d.get("cells", 120), d.get("hours", 0)))
             except (OSError, ValueError):
                 log("build finished with code {}, no polar.json".format(r.returncode))
+            self._build_before(lf)
         except subprocess.TimeoutExpired:
             # Don't start straight over: wait for the next trip, the next day or the app.
             self.st["built"] = time.time()
@@ -215,6 +242,25 @@ class PolarSync:
             self._save()
             log("build took over an hour - stopped; trying again tomorrow or when asked")
             self._status(why=why, code="timeout", secs=round(time.time() - t0))
+
+    def _build_before(self, lf):
+        """The polar from before the learn-from day (the old propeller), once
+        per date: those days don't change."""
+        if not lf or (self.st.get("before_for") == lf and self.st.get("before_ver") == BUILD_VERSION and os.path.exists(self.json_b)):
+            return
+        from datetime import date, timedelta
+        until = (date.fromisoformat(lf) - timedelta(days=1)).isoformat()
+        cmd = [sys.executable, os.path.join(HERE, "polar_build.py"), "--log-dir", self.log_dir,
+               "--out", self.pol_b, "--json", self.json_b, "--percentile", str(PERCENTILE),
+               "--cfg", self.cfg_path, "--cache", self.cache, "--until", until]
+        try:
+            with open(self.out + ".before", "w") as fh:
+                subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=3600, preexec_fn=lambda: os.nice(19))
+            self.st["before_for"], self.st["before_ver"] = lf, BUILD_VERSION
+            self._save()
+            log("built the polar from before {}".format(lf))
+        except subprocess.TimeoutExpired:
+            log("the before-{} polar took too long".format(lf))
 
     def _patch(self, path, data):
         body = json.dumps({"fields": {"data": {"stringValue": data},

@@ -448,7 +448,7 @@ def in_ranges(key, ranges):
     return any(a <= key <= b for a, b in ranges)
 
 
-def classify(M, raw, exclude=(), cuts=(), keeps=()):
+def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None):
     """Every logged minute (M: minute aggregates from read_log, all days),
        averaged, with a flag saying what it counts as:
          s  sailing - goes into the polar        u  ... and was a steady minute used
@@ -539,7 +539,7 @@ def classify(M, raw, exclude=(), cuts=(), keeps=()):
                      "still_h": round(cnt["r"] / 60.0, 1),
                      "logged_h": round(len(L) / 60.0, 1), "ratio": round(ratio, 3) if ratio else None,
                      "tws_med": round(statistics.median(tws), 1) if tws else None, "tws_top": round(top, 1) if top else None,
-                     "flags": flags, "excluded": day in exclude})
+                     "flags": flags, "excluded": day in exclude, "before": bool(learn_from and day < learn_from)})
     return mins, days
 
 
@@ -597,6 +597,8 @@ def main():
     p.add_argument("--cfg", help="the app's choices as JSON: {exclude: [day], cuts: [[from, to]], keeps: [[from, to]]}, minutes as YYYY-MM-DDTHH:MM UTC")
     p.add_argument("--days-dir", help="write each day's minute-by-minute timeline here (for the app)")
     p.add_argument("--cache", help="keep each day's results here so a rebuild only reads days that changed")
+    p.add_argument("--learn-from", help="YYYY-MM-DD: learn only from this day on (e.g. a new propeller); "
+                                        "earlier days still get their timelines but aren't used")
     args = p.parse_args()
     exclude = set(d.strip() for d in args.exclude.split(",") if d.strip())
     cuts, keeps = [], []
@@ -659,7 +661,9 @@ def main():
         rd = raw.setdefault(os.path.basename(path)[6:16], [0, 0])
         rd[0] += c["aws"][0]
         rd[1] += c["aws"][1]
-    mins, days = classify(M, raw, exclude, cuts, keeps)
+    mins, days = classify(M, raw, exclude, cuts, keeps, args.learn_from)
+    if args.learn_from:
+        print("Learning from {} on; earlier days are kept for their timelines only.".format(args.learn_from))
     drop = set(k for k, v in mins.items() if v["f"] in "xcmazr")
     print("{} minutes logged; left out: {} motoring (button or rpm), {} motoring found in the data, {} log reading zero, {} not moving, {} cut, {} on days left out.".format(
         len(mins), *[sum(1 for v in mins.values() if v["f"] == f) for f in "mazrcx"]))
@@ -667,7 +671,7 @@ def main():
     segs, nrows = [], 0
     for path in paths:                                   # pass 2: steady minutes, a file at a time
         c = C.get(path)
-        if c is None:
+        if c is None or (args.learn_from and os.path.basename(path)[6:16] < args.learn_from):
             continue
         mine = sorted(k for k in c["mins"] if k in drop)
         h = hashlib.sha1((gkey + ",".join(mine)).encode()).hexdigest()[:16]
@@ -697,7 +701,7 @@ def main():
     if nrows < args.window * 2:
         print("Too little data to analyse yet.")
         if args.json:
-            write_json(args.json, {"hours": round(nrows / 3600.0, 1), "status": "Too little sailing logged yet.", "days": days})
+            write_json(args.json, {"hours": round(nrows / 3600.0, 1), "status": "Too little sailing logged yet.", "days": days, "learn_from": args.learn_from})
         return 1
     print("{} steady-state segments of {}s ({:.0f}% of logged time).".format(
         len(segs), args.window, 100.0 * len(segs) * args.window / max(len(rows), 1)))
@@ -705,7 +709,7 @@ def main():
         print("Nothing steady. Loosen with --window 40, or check the data.")
         if args.json:
             write_json(args.json, {"hours": round(len(rows) / 3600.0, 1), "segments": 0,
-                                   "status": "No steady sailing found yet.", "days": days})
+                                   "status": "No steady sailing found yet.", "days": days, "learn_from": args.learn_from})
         return 1
 
     solved = tack_check(segs, args.offset_search)
@@ -742,7 +746,8 @@ def main():
                "src": [[table[w][a][1] for a in TWA_BINS] for w in TWS_BINS],
                "n": [[len(cells.get((w, a), [])) for a in TWA_BINS] for w in TWS_BINS],
                "first": os.path.basename(paths[0])[6:16], "last": os.path.basename(paths[-1])[6:16],
-               "days": days, "excluded": sorted(exclude), "steady": args.steady,
+               "days": days, "excluded": sorted(exclude), "steady": args.steady, "learn_from": args.learn_from,
+               "until": args.until,
                "cuts": len(cuts), "keeps": len(keeps)}
         # every steady minute, for the scatter: [tws, twa, stw, day index, tack]
         di = {d["day"]: i for i, d in enumerate(days)}
