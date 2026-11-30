@@ -458,6 +458,8 @@ def classify(M, raw, exclude=(), cuts=(), keeps=()):
             wind (35% and 1.2 kn over the design polar, under 14 kn of wind);
             three minutes or more, gaps of up to four minutes joined
          z  the speed log read zero while she was moving
+         r  not moving: at anchor or moored with the state left on Sailing
+            (under 0.6 kn both over the ground and through the water)
          c  cut in the app            x  the whole day left out in the app
        'keeps' (also from the app) clear an 'a'. raw: {day: [aws readings,
        over 60 kn]}. Returns (minutes, days)."""
@@ -504,8 +506,9 @@ def classify(M, raw, exclude=(), cuts=(), keeps=()):
         i = j + 1
     for v, auto in zip(V, A):
         k = v["k"]
+        still = (v["sog"] is not None and v["sog"] < 0.6) and (v["stw"] is None or v["stw"] < 0.6)
         v["f"] = ("x" if k[:10] in exclude else "c" if in_ranges(k, cuts) else "m" if v["mot"]
-                  else "z" if v["zero"] else "a" if auto and not in_ranges(k, keeps) else "s")
+                  else "z" if v["zero"] else "r" if still else "a" if auto and not in_ranges(k, keeps) else "s")
     mins = {v["k"]: v for v in V}
     by_day = {}
     for v in V:
@@ -513,7 +516,7 @@ def classify(M, raw, exclude=(), cuts=(), keeps=()):
     days = []
     for day in sorted(by_day):
         L = by_day[day]
-        cnt = {f: sum(1 for v in L if v["f"] == f) for f in "smazcx"}
+        cnt = {f: sum(1 for v in L if v["f"] == f) for f in "smazcxr"}
         moving = [v for v in L if v["sog"] is not None and v["sog"] > 2]
         flags = []
         zero = sum(1 for v in moving if v["zero"])
@@ -533,6 +536,7 @@ def classify(M, raw, exclude=(), cuts=(), keeps=()):
             flags.append("Apparent wind over 60 kn in {:.1f}% of readings: sensor glitches.".format(100.0 * rd[1] / rd[0]))
         days.append({"day": day, "sail_h": round(cnt["s"] / 60.0, 1), "motor_h": round(cnt["m"] / 60.0, 1),
                      "auto_h": round(cnt["a"] / 60.0, 1), "cut_h": round(cnt["c"] / 60.0, 1), "zero_h": round(cnt["z"] / 60.0, 1),
+                     "still_h": round(cnt["r"] / 60.0, 1),
                      "logged_h": round(len(L) / 60.0, 1), "ratio": round(ratio, 3) if ratio else None,
                      "tws_med": round(statistics.median(tws), 1) if tws else None, "tws_top": round(top, 1) if top else None,
                      "flags": flags, "excluded": day in exclude})
@@ -656,9 +660,9 @@ def main():
         rd[0] += c["aws"][0]
         rd[1] += c["aws"][1]
     mins, days = classify(M, raw, exclude, cuts, keeps)
-    drop = set(k for k, v in mins.items() if v["f"] in "xcmaz")
-    print("{} minutes logged; left out: {} motoring (button or rpm), {} motoring found in the data, {} log reading zero, {} cut, {} on days left out.".format(
-        len(mins), *[sum(1 for v in mins.values() if v["f"] == f) for f in "mazcx"]))
+    drop = set(k for k, v in mins.items() if v["f"] in "xcmazr")
+    print("{} minutes logged; left out: {} motoring (button or rpm), {} motoring found in the data, {} log reading zero, {} not moving, {} cut, {} on days left out.".format(
+        len(mins), *[sum(1 for v in mins.values() if v["f"] == f) for f in "mazrcx"]))
     import hashlib
     segs, nrows = [], 0
     for path in paths:                                   # pass 2: steady minutes, a file at a time

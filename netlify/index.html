@@ -5506,8 +5506,8 @@ function paintPolar() {
 // her polar, or to keep one the Pi took for motoring. The choices go to
 // polars/<vessel>-cfg; the Pi reads that every 5 minutes and rebuilds.
 const PD = { ex: null, cuts: [], keeps: [], sel: -1, day: null, D: null, a: -1, b: -1, cfgAt: 0, dirty: false };
-const PD_COL = { s: '#2c8a5c', u: '#2fb36b', m: '#e08a2c', a: '#f2b44a', z: '#c6372c', c: '#93a1ad', x: '#93a1ad' };
-const PD_NAME = { s: 'sailing', u: 'steady minute used', m: 'motoring (button)', a: 'motoring found in the data', z: 'log reading zero', c: 'cut by you', x: 'day left out' };
+const PD_COL = { s: '#2c8a5c', u: '#2fb36b', m: '#e08a2c', a: '#f2b44a', z: '#c6372c', r: '#cfd6dc', c: '#7d8a96', x: '#93a1ad' };
+const PD_NAME = { s: 'sailing', u: 'steady minute used', m: 'motoring (button)', a: 'motoring found in the data', z: 'log reading zero', r: 'not moving (anchored)', c: 'cut by you', x: 'day left out' };
 const pdRng = t => String(t || '').split(';').filter(x => x.includes('/')).map(x => x.split('/'));
 async function pdCfg() {
   try {
@@ -5566,6 +5566,7 @@ function paintPolData() {
         const use = !PD.ex.has(d.day);
         const bits = [`${pdH(d.sail_h)} sailing`, `${d.segs || 0} steady min`];
         if (d.auto_h) bits.push(`${pdH(d.auto_h)} motoring found`);
+        if (d.still_h) bits.push(`${pdH(d.still_h)} not moving`);
         if (d.motor_h) bits.push(`${pdH(d.motor_h)} motoring`);
         if (d.cut_h) bits.push(`${pdH(d.cut_h)} cut`);
         if (d.ratio) bits.push(`water/GPS ${Math.round(d.ratio * 100)}%`);
@@ -5633,10 +5634,10 @@ function paintPdDay() {
   const mine = [...PD.cuts.map(c => ['cut', c]), ...PD.keeps.map(c => ['keep', c])].filter(([, c]) => c[0].slice(0, 10) === day || c[1].slice(0, 10) === day);
   const loc = key => new Date(key + ':00Z').toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const pm = m => m >= 60 ? `${(m / 60).toFixed(1)} h` : `${m} min`;
-  el.innerHTML = `<div class="card pad"><b>${pdDay(day)}</b><p class="note" style="margin:4px 0 0">${pm(cnt('s') + used)} sailing (${used} steady minutes) · ${pm(cnt('a'))} motoring found${cnt('m') ? ` · ${pm(cnt('m'))} motoring (button)` : ''}${cnt('c') ? ` · ${pm(cnt('c'))} cut` : ''}${cnt('z') ? ` · ${pm(cnt('z'))} log reading zero` : ''}</p></div>`
+  el.innerHTML = `<div class="card pad"><b>${pdDay(day)}</b><p class="note" style="margin:4px 0 0">${pm(cnt('s') + used)} sailing (${used} steady minutes) · ${pm(cnt('a'))} motoring found${cnt('m') ? ` · ${pm(cnt('m'))} motoring (button)` : ''}${cnt('c') ? ` · ${pm(cnt('c'))} cut` : ''}${cnt('r') ? ` · ${pm(cnt('r'))} not moving` : ''}${cnt('z') ? ` · ${pm(cnt('z'))} log reading zero` : ''}</p></div>`
     + `<div class="card pad" style="margin-top:10px"><svg class="lb-graph pd-tl" id="pdTl" viewBox="0 0 ${W} ${Ht}" width="100%" style="touch-action:pan-y">${g}</svg>`
     + `<div class="lb-key"><span><i style="background:var(--accent)"></i>Speed through water</span><span><i style="background:var(--faint)"></i>over ground</span><span><i style="background:var(--teal);opacity:.4;height:8px"></i>True wind (right)</span><span>· true wind angle, dashed at 38°</span></div>`
-    + `<div class="lb-key">${[...'uamzc'].map(f => `<span><i style="background:${PD_COL[f]};height:8px"></i>${PD_NAME[f]}</span>`).join('')}</div>`
+    + `<div class="lb-key">${[...'suamrzc'].map(f => `<span><i style="background:${PD_COL[f]};height:8px"></i>${PD_NAME[f]}</span>`).join('')}</div>`
     + (hasSel ? `<div class="pd-sel"><b>${hm(sa)} – ${hm(sb)}</b><button class="btn" onclick="pdMark('cut')">Cut out</button><button class="btn" onclick="pdMark('keep')">Keep</button><button class="btn" onclick="PD.a=PD.b=-1;paintPdDay()">✕</button></div>`
        : `<p class="note" style="margin:8px 0 0">Drag across the timeline to pick a stretch, then cut it out (motoring the Pi missed) or keep it (sailing the Pi took for motoring).</p>`)
     + `</div>`
