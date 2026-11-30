@@ -59,6 +59,7 @@ VESSEL_ID = os.environ.get("VESSEL_ID", "harvest-moon").strip()
 FS = "https://firestore.googleapis.com/v1/projects/{}/databases/(default)/documents".format(PROJECT_ID)
 PERCENTILE = 70
 DAILY_HOUR = 4
+BUILD_VERSION = 2          # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):
@@ -157,6 +158,8 @@ class PolarSync:
                 why = "daily"
         elif not self.st.get("built") and now - self.started > 600:
             why = "first build on this Pi"
+        elif self.st.get("version") != BUILD_VERSION:
+            why = "the build method changed"
         if why:
             self._build(why)
         if self.upload and os.path.exists(self.json) and now >= self.next_up:
@@ -180,6 +183,7 @@ class PolarSync:
                 r = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=1800,
                                    preexec_fn=lambda: os.nice(19))
             self.st["built"] = time.time()
+            self.st["version"] = BUILD_VERSION
             self._save()
             try:
                 with open(self.json) as fh:
