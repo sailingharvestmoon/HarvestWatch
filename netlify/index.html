@@ -4115,24 +4115,76 @@ function wmCoastLoad() {
   }).catch(() => {});
   return WMC.p;
 }
+// Closer in (zoom 8+), Natural Earth is a mile or more off, so the lines come
+// from OpenStreetMap's land polygons instead: 1-degree tiles of 900 x 900
+// cells (about 120 m) in coast/ beside this page (tools/wxmaps/make_coast.py),
+// fetched as the view needs them. coast/index.json lists which tiles exist
+// (coast) and which are solid land; any other tile in its box is open sea.
+// A tile still loading is read from Natural Earth meanwhile.
+const WMF = { idx: null, p: null, grid: null, cols: 0, rows: 0, used: [] }, WMF_Z = 8;
+function wmFineLoad() {
+  if (!WMF.p) WMF.p = fetch('coast/index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(ix => {
+    if (!ix || !ix.box || !ix.res) return;
+    const [s0, w0, n0, e0] = ix.box; WMF.cols = e0 - w0; WMF.rows = n0 - s0;
+    WMF.grid = new Array(WMF.cols * WMF.rows).fill(0);
+    const k = key => { const [la, lo] = key.split('_').map(Number); return (la - s0) * WMF.cols + (lo - w0); };
+    ix.land.forEach(key => { WMF.grid[k(key)] = 1; });
+    ix.coast.forEach(key => { WMF.grid[k(key)] = 2; });             // 2: there, not fetched yet
+    WMF.idx = ix; wmQueueDraw();
+  }).catch(() => {});
+  return WMF.p;
+}
+function wmFineTile(t) {                      // fetch one tile into the grid
+  const ix = WMF.idx, la = ix.box[0] + Math.floor(t / WMF.cols), lo = ix.box[1] + t % WMF.cols, R = ix.res;
+  WMF.grid[t] = 3;                            // 3: fetching (or failed - then Natural Earth stays)
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = R; c.height = R;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, R, R).data, b = new Uint8Array(R * R);
+      for (let i = 0; i < b.length; i++) b[i] = d[i * 4] > 127 ? 1 : 0;
+      WMF.grid[t] = b; WMF.used.push(t);
+      while (WMF.used.length > 24) { const old = WMF.used.shift(); if (WMF.grid[old] instanceof Uint8Array) WMF.grid[old] = 2; }   // keep memory down
+      wmQueueDraw();
+    } catch (e) {}
+  };
+  img.src = `coast/${la}_${lo}.png?v=${ix.built}`;
+}
 // Marching-squares segments by corner case (SW=8, SE=4, NE=2, NW=1).
 const WMC_SEG = [null, 'WN', 'NE', 'WE', 'ES', 'WNES', 'NS', 'WS', 'WS', 'NS', 'WSNE', 'SE', 'WE', 'NE', 'WN', null];
 function wmCoast(s, ctx) {
   if (!WMC.bits) { wmCoastLoad(); return; }
-  const m = s.map, W_ = s.field.width, H_ = s.field.height, B = WMC.bits, w = WMC.w, h = WMC.h;
+  const m = s.map, W_ = s.field.width, H_ = s.field.height, B = WMC.bits;
   const nw = m.containerPointToLatLng([0, 0]), se = m.containerPointToLatLng([W_, H_]), mid = m.getCenter();
   // Leaflet's container points are whole pixels; work unrounded so the spacing is right when zoomed out.
   const z = m.getZoom(), tl = m.project(nw, z);
   const xOf = lon => m.project([mid.lat, lon], z).x - tl.x, yOf = lat => m.project([lat, mid.lng], z).y - tl.y;
-  const ppc = Math.abs(xOf(mid.lng + 1 / 60) - xOf(mid.lng));          // screen pixels per land cell
+  // The grid: OpenStreetMap tiles zoomed in (the whole view inside their box), else Natural Earth.
+  if (z >= WMF_Z && !WMF.p) wmFineLoad();
+  const ix = WMF.idx, fine = z >= WMF_Z && ix && se.lat >= ix.box[0] && nw.lat <= ix.box[2] && nw.lng >= ix.box[1] && se.lng <= ix.box[3];
+  const cpd = fine ? ix.res : 60, lon0 = fine ? ix.box[1] : -100, lat0 = fine ? ix.box[0] : 5;
+  const w = fine ? WMF.cols * cpd : WMC.w, h = fine ? WMF.rows * cpd : WMC.h;
+  const ne = (i, j) => B[Math.floor((lat0 + (j + .5) / cpd - 5) * 60) * WMC.w + Math.floor((lon0 + (i + .5) / cpd + 100) * 60)] || 0;
+  const at = fine ? (i, j) => {
+    const t = Math.floor(j / cpd) * WMF.cols + Math.floor(i / cpd), g = WMF.grid[t];
+    if (g === 0 || g === 1) return g;
+    if (g instanceof Uint8Array) return g[(cpd - 1 - j % cpd) * cpd + i % cpd];
+    if (g === 2) wmFineTile(t);
+    return ne(i, j);
+  } : (i, j) => B[j * w + i];
+  const ppc = Math.abs(xOf(mid.lng + 1 / cpd) - xOf(mid.lng));          // screen pixels per land cell
   const st = Math.max(1, Math.ceil(1.6 / ppc));
   const clampI = v => Math.max(0, Math.min(w - 1, v)), clampJ = v => Math.max(0, Math.min(h - 1, v));
-  const i0 = Math.floor(clampI(Math.floor((nw.lng + 100) * 60) - st) / st) * st, i1 = clampI(Math.ceil((se.lng + 100) * 60) + st);
-  const j0 = Math.floor(clampJ(Math.floor((se.lat - 5) * 60) - st) / st) * st, j1 = clampJ(Math.ceil((nw.lat - 5) * 60) + st);
+  const i0 = Math.floor(clampI(Math.floor((nw.lng - lon0) * cpd) - st) / st) * st, i1 = clampI(Math.ceil((se.lng - lon0) * cpd) + st);
+  const j0 = Math.floor(clampJ(Math.floor((se.lat - lat0) * cpd) - st) / st) * st, j1 = clampJ(Math.ceil((nw.lat - lat0) * cpd) + st);
   if (i1 <= i0 || j1 <= j0) return;
   const X = [], Y = [];
-  for (let i = i0; i <= i1; i += st) X.push(xOf(-100 + (i + .5) / 60));
-  for (let j = j0; j <= j1; j += st) Y.push(yOf(5 + (j + .5) / 60));
+  for (let i = i0; i <= i1; i += st) X.push(xOf(lon0 + (i + .5) / cpd));
+  for (let j = j0; j <= j1; j += st) Y.push(yOf(lat0 + (j + .5) / cpd));
+  // land (1) or sea (0) at each sampled point, read once
+  const NV = X.length, V = new Uint8Array(NV * Y.length);
+  for (let r = 0; r < Y.length; r++) { const j = Math.min(h - 1, j0 + r * st); for (let q = 0; q < NV; q++) V[r * NV + q] = at(Math.min(w - 1, i0 + q * st), j); }
   ctx.save();
   ctx.strokeStyle = 'rgba(14,22,30,.78)'; ctx.lineWidth = 1.1; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   ctx.beginPath();
@@ -4144,10 +4196,9 @@ function wmCoast(s, ctx) {
   const NX = X.length + 1, links = smooth ? new Map() : null;
   const link = (a, b) => { const la = links.get(a); la ? la.push(b) : links.set(a, [b]); const lb = links.get(b); lb ? lb.push(a) : links.set(b, [a]); };
   for (let r = 0; r < Y.length - 1; r++) {
-    const j = j0 + r * st, ja = j * w, jb = Math.min(h - 1, j + st) * w, ya = Y[r], yb = Y[r + 1], ym = (ya + yb) / 2;
+    const ja = r * NV, jb = (r + 1) * NV, ya = Y[r], yb = Y[r + 1], ym = (ya + yb) / 2;
     for (let q = 0; q < X.length - 1; q++) {
-      const i = i0 + q * st, i2 = Math.min(w - 1, i + st);
-      const code = (B[ja + i] << 3) | (B[ja + i2] << 2) | (B[jb + i2] << 1) | B[jb + i];
+      const code = (V[ja + q] << 3) | (V[ja + q + 1] << 2) | (V[jb + q + 1] << 1) | V[jb + q];
       const sg = WMC_SEG[code]; if (!sg) continue;
       if (smooth) {
         const id = e => e === 'W' ? 2 * (r * NX + q) : e === 'E' ? 2 * (r * NX + q + 1) : e === 'S' ? 2 * (r * NX + q) + 1 : 2 * ((r + 1) * NX + q) + 1;
@@ -4700,7 +4751,8 @@ function wmOpenOptions(k) {
       oninput="WMP.opacity=this.value/100;$('wmOpVal').textContent=this.value+'%';WM.sides.forEach(s=>s.field.style.opacity=WMP.opacity)"
       onchange="wmSavePrefs()">
     <div class="tg"><span>Animation speed</span></div>
-    <div class="seg" id="wmSpeedSeg">${[.25, .5, 1, 2].map(v => `<button class="${WMP.speed === v ? 'on' : ''}" onclick="WMP.speed=${v};wmSavePrefs();wmOpenOptions(wmEditing)">${v}×</button>`).join('')}</div>`;
+    <div class="seg" id="wmSpeedSeg">${[.25, .5, 1, 2].map(v => `<button class="${WMP.speed === v ? 'on' : ''}" onclick="WMP.speed=${v};wmSavePrefs();wmOpenOptions(wmEditing)">${v}×</button>`).join('')}</div>
+    <p style="font-size:11px;color:rgba(255,255,255,.55);margin:12px 2px 2px;">Coastlines: Natural Earth; close in, © OpenStreetMap contributors (ODbL). Places: GeoNames. Radar: Bahamas Department of Meteorology.</p>`;
   $('wmOpt').classList.add('open');
   wmPlacePanel();
 }
