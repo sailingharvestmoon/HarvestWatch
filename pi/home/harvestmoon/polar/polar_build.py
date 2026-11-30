@@ -748,7 +748,10 @@ def main():
                "first": os.path.basename(paths[0])[6:16], "last": os.path.basename(paths[-1])[6:16],
                "days": days, "excluded": sorted(exclude), "steady": args.steady, "learn_from": args.learn_from,
                "until": args.until,
-               "cuts": len(cuts), "keeps": len(keeps)}
+               "cuts": len(cuts), "keeps": len(keeps),
+               # steady minutes on each tack (twa >= 0 is one, < 0 the other): the
+               # port/starboard check means little when one tack has most of them
+               "tacks": [sum(1 for s_ in segs if s_["tack"] > 0), sum(1 for s_ in segs if s_["tack"] < 0)]}
         # every steady minute, for the scatter: [tws, twa, stw, day index, tack]
         di = {d["day"]: i for i, d in enumerate(days)}
         for d in days:

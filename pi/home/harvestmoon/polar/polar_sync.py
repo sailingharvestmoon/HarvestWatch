@@ -65,7 +65,7 @@ PERCENTILE = 70
 # router's fallback until the new one has enough measured.
 LEARN_FROM_DEFAULT = "2026-10-23"
 DAILY_HOUR = 4
-BUILD_VERSION = 8          # bump when polar_build.py changes how it reads the logs: rebuilds at once
+BUILD_VERSION = 9          # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):

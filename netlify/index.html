@@ -5550,8 +5550,9 @@ function paintPolData() {
   const line = (v, at) => `<path d="${A.map((a, j) => (j ? 'L' : 'M') + x(a).toFixed(1) + ' ' + y(v[j]).toFixed(1)).join('')}" fill="none" ${at}/>`;
   const chart = `<svg class="lb-graph" viewBox="0 0 ${W} ${H}" width="100%">${g}${dots.filter((_, k) => P[k][3] !== PD.sel).join('')}`
     + line(des, 'stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 3"') + (oldv ? line(oldv, 'stroke="var(--amber)" stroke-width="1.8" stroke-dasharray="1.5 3" stroke-linecap="round"') : '') + (lrn ? line(lrn, 'stroke="var(--ink)" stroke-width="2"') : '') + dots.filter((_, k) => P[k][3] === PD.sel).join('') + '</svg>';
-  const off = D.offset;
-  const mast = off == null ? 'There aren’t yet enough tacks in the same conditions to check the wind instrument’s alignment (it compares port with starboard).'
+  const off = D.offset, tk = D.tacks || [0, 0], share = tk[0] + tk[1] ? Math.min(tk[0], tk[1]) / (tk[0] + tk[1]) : 0;
+  const mast = off != null && Math.abs(off) >= 1 && share < .3 ? `Port and starboard can’t fairly be compared yet: ${Math.round(100 * Math.max(tk[0], tk[1]) / (tk[0] + tk[1]))}% of the steady minutes are on one tack, so any difference is more likely the conditions than the wind instrument.`
+    : off == null ? 'There aren’t yet enough tacks in the same conditions to check the wind instrument’s alignment (it compares port with starboard).'
     : Math.abs(off) < 1 ? 'Port and starboard agree, so the wind instrument looks lined up.'
     : `Port and starboard don’t quite match: the wind instrument seems to read ${Math.abs(off).toFixed(1)}° off${Math.abs(off) < 3 ? ', which hardly matters' : `. Setting AWA_OFFSET_DEG = ${off > 0 ? '+' : ''}${off.toFixed(2)} in polar_logger.py would correct it`}.`;
   const tot = k => days.reduce((a, d) => a + (d[k] || 0), 0);
