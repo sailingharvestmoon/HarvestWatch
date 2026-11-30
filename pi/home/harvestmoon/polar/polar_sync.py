@@ -59,7 +59,7 @@ VESSEL_ID = os.environ.get("VESSEL_ID", "harvest-moon").strip()
 FS = "https://firestore.googleapis.com/v1/projects/{}/databases/(default)/documents".format(PROJECT_ID)
 PERCENTILE = 70
 DAILY_HOUR = 4
-BUILD_VERSION = 3          # bump when polar_build.py changes how it reads the logs: rebuilds at once
+BUILD_VERSION = 4          # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):
@@ -170,8 +170,22 @@ class PolarSync:
             if now >= self.next_up:
                 self._upload_days()
 
+    def _status(self, **kw):
+        """What the last build did, for checking from afar: polars/<vessel>-status."""
+        try:
+            with open(self.out) as fh:
+                tail = fh.read()[-6000:]
+        except OSError:
+            tail = ""
+        kw.update(at=int(time.time() * 1000), tail=tail)
+        try:
+            self._patch("polars/{}-status".format(VESSEL_ID), json.dumps(kw))
+        except Exception as exc:
+            log("status not sent: {}".format(exc))
+
     def _build(self, why):
         log("rebuilding ({})".format(why))
+        t0 = time.time()
         rng = lambda t: [x.split("/", 1) for x in t.split(";") if "/" in x]
         with open(self.cfg_path, "w") as fh:
             json.dump({"exclude": [d for d in self.st.get("exclude", "").split(",") if d],
@@ -186,6 +200,7 @@ class PolarSync:
             self.st["built"] = time.time()
             self.st["version"] = BUILD_VERSION
             self._save()
+            self._status(why=why, code=r.returncode, secs=round(time.time() - t0))
             try:
                 with open(self.json) as fh:
                     d = json.load(fh)
@@ -199,6 +214,7 @@ class PolarSync:
             self.st["version"] = BUILD_VERSION
             self._save()
             log("build took over an hour - stopped; trying again tomorrow or when asked")
+            self._status(why=why, code="timeout", secs=round(time.time() - t0))
 
     def _patch(self, path, data):
         body = json.dumps({"fields": {"data": {"stringValue": data},

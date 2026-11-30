@@ -636,7 +636,11 @@ def main():
             except (OSError, ValueError):
                 c = None
         if c is None:
-            mins_f, aws_f, _ = read_log(path, rows=False)
+            try:
+                mins_f, aws_f, _ = read_log(path, rows=False)
+            except Exception as exc:                     # one bad file mustn't sink the build
+                print("Skipped {}: {!r}".format(os.path.basename(path), exc))
+                continue
             c = {"sig": sig(path), "mins": mins_f, "aws": aws_f, "segs": {}}
             if cache:
                 with open(cfile(path), "w") as fh:
@@ -653,13 +657,19 @@ def main():
     import hashlib
     segs, nrows = [], 0
     for path in paths:                                   # pass 2: steady minutes, a file at a time
-        c = C[path]
+        c = C.get(path)
+        if c is None:
+            continue
         mine = sorted(k for k in c["mins"] if k in drop)
         h = hashlib.sha1((gkey + ",".join(mine)).encode()).hexdigest()[:16]
         got = c["segs"].get(h)
         if got is None:
-            _, _, cols = read_log(path, drop=set(mine))
-            got = {"n": len(cols["t"]), "segs": segments(cols, args.window, gates)}
+            try:
+                _, _, cols = read_log(path, drop=set(mine))
+                got = {"n": len(cols["t"]), "segs": segments(cols, args.window, gates)}
+            except Exception as exc:
+                print("Skipped {} (steady minutes): {!r}".format(os.path.basename(path), exc))
+                continue
             c["segs"] = {h: got}                         # only the latest choice is kept
             if cache:
                 with open(cfile(path), "w") as fh:
