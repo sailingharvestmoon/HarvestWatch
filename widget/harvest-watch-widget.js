@@ -2,7 +2,7 @@
 // =========================================================================================
 // Install: Scriptable (App Store) -> + -> paste all of this -> name it "Harvest Watch".
 // Then long-press the Home Screen (or Lock Screen) -> + -> Scriptable -> pick a size ->
-// tap the widget while it wiggles -> Script: Harvest Watch.  (Full steps: docs/widget.md.)
+// tap the widget while it wiggles -> Script: Harvest Watch.  (Full steps: widget/README.md in the repo.)
 //
 //   Small       wind now, the anchor watch, the boat's state. Tap: switch the state.
 //   Medium      + depth, the next 12 h of wind, and Sailing / Motoring / Anchored

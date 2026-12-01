@@ -1,8 +1,7 @@
 # Harvest Watch widget (iPhone)
 
 A Home Screen and Lock Screen widget, run by the free **Scriptable** app.
-The script is `netlify/widget/harvest-watch-widget.js`, also served with the app at
-`<app address>/widget/harvest-watch-widget.js`.
+The script is `widget/harvest-watch-widget.js` in this repo (not part of the app).
 
 ## What it shows
 
@@ -22,7 +21,7 @@ Switching the state writes the same request as the app's Instruments switch
 ## Install (once)
 
 1. Install **Scriptable** from the App Store (free).
-2. On the iPhone, open the script's address in Safari, select all of the text, and copy it.
+2. Copy the script's text onto the iPhone (e.g. from the file on GitHub: Raw, select all, copy).
 3. Open Scriptable → **+** (top right) → paste → tap the title at the top and name it
    **Harvest Watch** → Done.
 4. Run it once in Scriptable (tap it): it shows the menu. Pick a state to try it; the first time
@@ -41,7 +40,7 @@ Switching the state writes the same request as the app's Instruments switch
   glance. The ntfy alarms remain the ones to count on.
 - **After a switch** Scriptable opens briefly, sends it, and closes; a notification confirms.
   The widget shows the new state at its next refresh (as "Sailing…" until the boat confirms).
-- **Updating the script:** copy it again from the same address and paste it over the old one.
+- **Updating the script:** copy the new version and paste it over the old one in Scriptable.
   (The script is plain ASCII - emoji are written as codes like `\u{2693}` - so copying it from
   Safari can't garble them.)
 - **Signing in again:** if the password changes, the next switch asks again.
