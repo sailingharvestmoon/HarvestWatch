@@ -17,7 +17,7 @@
 // iOS decides when widgets refresh - usually every 5 to 15 minutes. It's for a glance:
 // the ntfy alarms are the ones to count on.
 
-const APP_URL = 'https://harvest-watch.sailingharvestmoon.workers.dev/';   // Harvest Watch's address
+const APP_URL = 'https://harvestwatch.sailingharvestmoon.workers.dev/';   // Harvest Watch's address
 const PROJECT = 'harvest-moon-watch', VESSEL = 'harvest-moon', BOAT = 'Harvest Moon';
 const FB_API_KEY = 'AIzaSyCC_GubRIr1TV6pGHs0FgV7BoYfzQGuANE';               // public by design, as in the app
 const FSB = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
