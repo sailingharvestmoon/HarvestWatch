@@ -75,7 +75,12 @@ async function load(withForecast) {
   if (pos && al) {
     const lat = val(pos.bowLat) != null ? val(pos.bowLat) : val(pos.lat), lon = val(pos.bowLon) != null ? val(pos.bowLon) : val(pos.lon);
     D.anchor = { armed: !!val(al.armed), radius: val(al.radius) || 0, at: val(pos.timestamp) };
-    if (D.anchor.armed && lat != null && val(al.anchorLat) != null) D.anchor.dist = feetBetween(val(al.anchorLat), val(al.anchorLon), lat, lon);
+    if (D.anchor.armed && lat != null && val(al.anchorLat) != null) {
+      const la0 = val(al.anchorLat), lo0 = val(al.anchorLon), r = Math.PI / 180;
+      D.anchor.dist = feetBetween(la0, lo0, lat, lon);
+      const y = Math.sin((lon - lo0) * r) * Math.cos(lat * r), x = Math.cos(la0 * r) * Math.sin(lat * r) - Math.sin(la0 * r) * Math.cos(lat * r) * Math.cos((lon - lo0) * r);
+      D.anchor.brg = (Math.atan2(y, x) / r + 360) % 360;          // from the anchor to the bow
+    }
   }
   if (bs) {
     D.state = { state: val(bs.state), since: val(bs.since), src: val(bs.src), want: val(bs.want), wantAt: val(bs.wantAt) };
@@ -85,7 +90,11 @@ async function load(withForecast) {
   if (withForecast) {
     let model = br ? val(br.model) : null, B = null;
     try { B = br && val(br.data) ? JSON.parse(val(br.data)) : null; } catch (e) {}
-    if (B) { D.briefing = { title: B.title, lines: (B.sections || []).slice(0, 4).map(x => `${x.h}: ${x.t}`) }; model = model || B.model; }
+    if (B) {
+      const sec = {}; (B.sections || []).forEach(x => { sec[x.h.split(' (')[0]] = x.t; });
+      D.briefing = { title: String(B.title || '').split(' \u00B7 ')[0], lines: (B.sections || []).slice(0, 4).map(x => `${x.h}: ${x.t}`), sec };
+      model = model || B.model;
+    }
     try {
       const f = await getDoc(`weather/${VESSEL}-forecast`), F = f && val(f.data) ? JSON.parse(val(f.data)) : null;
       if (F) {
@@ -185,19 +194,63 @@ function windText(D) {
   return { big: `${Math.round(W.tws)}`, unit: 'kn', dir: W.twd != null ? compass(W.twd) : '', small: W.gust != null ? `gust ${Math.round(W.gust)}` : '' };
 }
 function shownState(D) { const S = D.state; return S ? (S.pending ? S.want : S.state) : null; }
-function chart(D, hours, w, h) {
+// Wind for the coming hours: bars coloured as the app's table, gusts as ticks,
+// the speed written over every third bar, arrows (where it blows to) under
+// them, "now" first and a line where each new day starts.
+function chart(D, hours, w, h, detail) {
   const H = (D.fc && D.fc.hours || []).slice(0, hours);
   if (H.length < 2) return null;
   const dc = new DrawContext(); dc.size = new Size(w, h); dc.opaque = false; dc.respectScreenScale = true;
-  const top = 2, bot = 12, max = Math.max(10, ...H.map(x => Math.max(x.ws || 0, x.wg || 0))) * 1.1, bw = w / H.length;
+  const grey = new Color('#8a99a8'), top = detail ? 11 : 2, bot = detail ? 26 : 12;
+  const max = Math.max(10, ...H.map(x => Math.max(x.ws || 0, x.wg || 0))) * 1.08, bw = w / H.length;
   const y = v => top + (1 - v / max) * (h - top - bot);
   H.forEach((x, k) => {
+    if (x.t.slice(11, 13) === '00' && k) {                  // a new day
+      dc.setFillColor(new Color('#8a99a8', .55)); dc.fillRect(new Rect(k * bw - .5, 0, 1, h - bot + 10));
+      if (detail) { dc.setFont(Font.semiboldSystemFont(8)); dc.setTextColor(grey);
+        dc.drawTextInRect(new Date(x.t.slice(0, 10) + 'T12:00').toLocaleDateString('en-US', { weekday: 'short' }), new Rect(k * bw + 2, 0, 30, 10)); }
+    }
     if (x.ws == null) return;
     dc.setFillColor(bandColor(x.ws)); dc.fillRect(new Rect(k * bw + .5, y(x.ws), Math.max(1, bw - 1), h - bot - y(x.ws)));
-    if (x.wg != null) { dc.setFillColor(C.ink); dc.fillRect(new Rect(k * bw + .5, y(x.wg) - .75, Math.max(1, bw - 1), 1.5)); }
+    if (x.wg != null && x.wg > x.ws + .5) { dc.setFillColor(grey); dc.fillRect(new Rect(k * bw + .5, y(x.wg) - .75, Math.max(1, bw - 1), 1.5)); }
   });
-  dc.setFont(Font.systemFont(8)); dc.setTextColor(C.muted);
-  H.forEach((x, k) => { const hr = +x.t.slice(11, 13); if (k % 3 === 0) dc.drawTextInRect(`${hr % 12 || 12}${hr < 12 ? 'a' : 'p'}`, new Rect(k * bw, h - bot + 1, bw * 3, bot)); });
+  dc.setFont(Font.systemFont(8)); dc.setTextColor(grey);
+  H.forEach((x, k) => {
+    if (k % 3) return;
+    const hr = +x.t.slice(11, 13), cx = k * bw + bw / 2;
+    dc.drawTextInRect(k === 0 ? 'now' : `${hr % 12 || 12}${hr < 12 ? 'a' : 'p'}`, new Rect(k * bw, h - bot + 1, bw * 3, 10));
+    if (!detail || x.ws == null) return;
+    dc.setFont(Font.semiboldSystemFont(8)); dc.setTextColor(grey);
+    dc.drawTextInRect(String(Math.round(x.ws)), new Rect(Math.max(0, Math.min(w - 16, cx - 8)), y(Math.max(x.ws, x.wg || 0)) - 10, 16, 10));
+    dc.setFont(Font.systemFont(8));
+    if (x.wd != null) {                                      // an arrow pointing where the wind goes
+      const a = (x.wd + 180) * Math.PI / 180, ay = h - 7, L = 5;
+      const p = new Path();
+      p.move(new Point(cx + Math.sin(a) * L, ay - Math.cos(a) * L));
+      p.addLine(new Point(cx + Math.sin(a + 2.5) * L, ay - Math.cos(a + 2.5) * L));
+      p.addLine(new Point(cx + Math.sin(a - 2.5) * L, ay - Math.cos(a - 2.5) * L));
+      p.closeSubpath(); dc.addPath(p); dc.setFillColor(grey); dc.fillPath();
+    }
+  });
+  return dc.getImage();
+}
+// The swing circle: the anchor in the middle, the alarm radius, the bow's spot now.
+function swing(D, size) {
+  const A = D.anchor; if (!A || !A.armed || A.dist == null || !A.radius) return null;
+  const dc = new DrawContext(); dc.size = new Size(size, size); dc.opaque = false; dc.respectScreenScale = true;
+  const c = size / 2, R = c - 8, scale = R / Math.max(A.radius, A.dist * 1.05), f = A.dist / A.radius;
+  const col = f >= 1 ? new Color('#f0584c') : f >= .8 ? new Color('#e2a63c') : new Color('#3fbf7f');
+  dc.setStrokeColor(new Color('#8a99a8', .9)); dc.setLineWidth(1.5);
+  dc.strokeEllipse(new Rect(c - A.radius * scale, c - A.radius * scale, 2 * A.radius * scale, 2 * A.radius * scale));
+  dc.setStrokeColor(new Color('#8a99a8', .35)); dc.setLineWidth(1);
+  dc.strokeEllipse(new Rect(c - .8 * A.radius * scale, c - .8 * A.radius * scale, 1.6 * A.radius * scale, 1.6 * A.radius * scale));
+  dc.setFont(Font.semiboldSystemFont(8)); dc.setTextColor(new Color('#8a99a8')); dc.setTextAlignedCenter();
+  dc.drawTextInRect('N', new Rect(c - 6, 0, 12, 9));
+  dc.setFont(Font.systemFont(11)); dc.drawTextInRect('\u{2693}', new Rect(c - 8, c - 8, 16, 16));
+  const b = A.brg * Math.PI / 180, bx = c + Math.sin(b) * A.dist * scale, by = c - Math.cos(b) * A.dist * scale;
+  dc.setStrokeColor(col); dc.setLineWidth(1.2);
+  const ln = new Path(); ln.move(new Point(c, c)); ln.addLine(new Point(bx, by)); dc.addPath(ln); dc.strokePath();
+  dc.setFillColor(col); dc.fillEllipse(new Rect(bx - 5, by - 5, 10, 10));
   return dc.getImage();
 }
 function runUrl(state) { return URLScheme.forRunningScript() + (state ? `?state=${state}` : ''); }
@@ -222,10 +275,14 @@ function footer(stack, D) {
 
 function small(D) {
   const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(12, 12, 10, 12);
-  header(w, D, 10); w.addSpacer(4);
+  const hd = w.addStack(); hd.centerAlignContent();
+  const st = shownState(D);
+  txt(hd, st ? `${ICON[st]} ${LABEL[st]}${D.state.pending ? '\u2026' : ''}` : BOAT, 11, st ? C.stateBg[st] : C.muted, 'bold');
+  hd.addSpacer(); footer(hd, D);
+  w.addSpacer(4);
   windBlock(w, D, 34); w.addSpacer();
-  const A = anchorLine(D); txt(w, A.alarm ? `${A.s} \u{26A0}` : A.s, 12, A.c, 'semi');
-  footer(w, D);
+  const A = anchorLine(D); txt(w, A.alarm ? `${A.s} \u{26A0}` : A.s, 13, A.c, 'semi');
+  if (D.wind && D.wind.depth != null) txt(w, `depth ${D.wind.depth.toFixed(1)} ft`, 10, C.muted);
   w.url = runUrl(null);                     // tap: a menu to switch the state
   return w;
 }
@@ -236,22 +293,21 @@ function stateButton(stack, s, cur, w, h, size) {
 }
 function medium(D) {
   const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(12, 14, 10, 12);
-  header(w, D, 11); w.addSpacer(4);
+  const hd = w.addStack(); hd.centerAlignContent(); txt(hd, BOAT, 11, C.muted, 'semi'); hd.addSpacer(); footer(hd, D);
+  w.addSpacer(4);
   const body = w.addStack(); body.layoutHorizontally(); body.topAlignContent();
   const left = body.addStack(); left.layoutVertically();
   windBlock(left, D, 30); left.addSpacer(3);
   const A = anchorLine(D); txt(left, A.alarm ? `${A.s} \u26A0` : A.s, 12, A.c, 'semi');
   if (D.wind && D.wind.depth != null) txt(left, `Depth ${D.wind.depth.toFixed(1)} ft`, 11, C.muted);
   left.addSpacer(5);
-  const img = chart(D, 12, 150, 30);
-  if (img) { const im = left.addImage(img); im.imageSize = new Size(150, 30); }
+  const img = chart(D, 12, 150, 34);
+  if (img) { const im = left.addImage(img); im.imageSize = new Size(150, 34); }
   if (D.fc) txt(left, `${D.fc.model} \u00B7 next 12 h`, 8, C.muted);
   body.addSpacer();
   const right = body.addStack(); right.layoutVertically();
   const cur = shownState(D);
-  STATES.forEach((s, k) => { if (k) right.addSpacer(5); stateButton(right, s, cur, 92, 30, 11); });
-  right.addSpacer(4);
-  footer(right, D);
+  STATES.forEach((s, k) => { if (k) right.addSpacer(6); stateButton(right, s, cur, 92, 32, 11); });
   w.addSpacer();
   w.url = runUrl(null);                     // elsewhere on it: the menu (switch, or open the app)
   return w;
@@ -259,26 +315,41 @@ function medium(D) {
 // Large, and any taller size iOS offers: everything in rows, the buttons across.
 function big(D) {
   const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(14, 16, 12, 16);
-  header(w, D, 12); w.addSpacer(6);
-  const top = w.addStack(); top.layoutHorizontally(); top.topAlignContent();
-  const l = top.addStack(); l.layoutVertically(); windBlock(l, D, 44);
+  const hd = w.addStack(); hd.centerAlignContent();
+  txt(hd, BOAT, 12, C.muted, 'semi'); hd.addSpacer(); footer(hd, D);
+  w.addSpacer(4);
+  const top = w.addStack(); top.layoutHorizontally(); top.centerAlignContent();
+  const l = top.addStack(); l.layoutVertically();
+  windBlock(l, D, 44);
+  const A = anchorLine(D);
+  l.addSpacer(4); txt(l, A.alarm ? `${A.s} \u26A0` : A.s, 14, A.c, 'semi');
+  const bits = [];
+  if (D.wind && D.wind.depth != null) bits.push(`depth ${D.wind.depth.toFixed(1)} ft`);
+  if (D.anchor && D.anchor.brg != null && D.anchor.dist > 15) bits.push(`lying ${compass(D.anchor.brg)} of it`);
+  if (bits.length) txt(l, bits.join(' \u00B7 '), 12, C.muted);
   top.addSpacer();
-  const r = top.addStack(); r.layoutVertically();
-  const A = anchorLine(D); txt(r, A.alarm ? `${A.s} \u26A0` : A.s, 14, A.c, 'semi');
-  if (D.wind && D.wind.depth != null) txt(r, `Depth ${D.wind.depth.toFixed(1)} ft`, 12, C.muted);
-  footer(r, D);
-  w.addSpacer(12);
+  const sw = swing(D, 96);
+  if (sw) { const im = top.addImage(sw); im.imageSize = new Size(96, 96); }
+  w.addSpacer(10);
   const row = w.addStack(); row.layoutHorizontally();
   const cur = shownState(D);
   STATES.forEach((s, k) => { if (k) row.addSpacer(8); stateButton(row, s, cur, 96, 40, 13); });
-  w.addSpacer(14);
-  const img = chart(D, 24, 308, 76);
-  if (img) { const im = w.addImage(img); im.imageSize = new Size(308, 76); }
-  if (D.fc) txt(w, `${D.fc.model} \u00B7 next 24 h, gusts as ticks`, 9, C.muted);
-  if (D.briefing) {
-    w.addSpacer(12);
-    txt(w, D.briefing.title || 'Daily briefing', 12, C.accent, 'semi');
-    for (const ln of D.briefing.lines.slice(1, 4)) { w.addSpacer(2); const t = txt(w, ln, 11, C.ink); t.lineLimit = 2; }
+  w.addSpacer(12);
+  const img = chart(D, 24, 308, 104, true);
+  if (img) { const im = w.addImage(img); im.imageSize = new Size(308, 104); }
+  if (D.fc) txt(w, `${D.fc.model} \u00B7 next 24 h \u00B7 knots, gusts as grey ticks, arrows where it blows to`, 9, C.muted);
+  const S = D.briefing && D.briefing.sec;
+  if (S) {
+    w.addSpacer(10);
+    txt(w, `Briefing \u00B7 ${D.briefing.title}`, 12, C.accent, 'semi');
+    const line = (k, label) => { if (!S[k]) return; w.addSpacer(3); const t = txt(w, `${label || k}: ${S[k]}`, 11, C.ink); t.lineLimit = 2; };
+    line('Today'); line('Tonight'); line('Tomorrow'); line('Next days');
+    const small = [];
+    if (S.Tides) small.push('Tides ' + S.Tides.replace(/^[^:]*:\s*/, '').split(', ').slice(0, 3).join(', ').replace(/\.$/, ''));
+    if (S.Sun) small.push(S.Sun.replace(/\.$/, ''));
+    if (S.Pressure) small.push(S.Pressure.replace(/\.$/, ''));
+    if (S.Seas) small.push('Seas ' + S.Seas.replace(/\.$/, ''));
+    if (small.length) { w.addSpacer(6); for (const x of small) { const t = txt(w, x, 10, C.muted); t.lineLimit = 2; } }
   }
   w.addSpacer();
   w.url = runUrl(null);

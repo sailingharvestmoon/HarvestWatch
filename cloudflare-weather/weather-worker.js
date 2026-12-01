@@ -1558,7 +1558,8 @@ async function writeBriefing(e, data) {
       const r = Mr && Mr.regions.find(x => x.name === name);
       if (r) {
         const get = k => (r.parts.find(x => x[0].toLowerCase() === k) || [])[1];
-        const bits = [get('advisory'), get('winds') && 'Winds ' + get('winds')[0].toLowerCase() + get('winds').slice(1), get('local seas') && 'Seas ' + get('local seas')].filter(Boolean);
+        const adv = get('advisory'), noAdv = !adv || /^(none|nil|no advisories)\.?$/i.test(adv.trim());   // "ADVISORY: None"
+        const bits = [noAdv ? '' : adv, get('winds') && 'Winds ' + get('winds')[0].toLowerCase() + get('winds').slice(1), get('local seas') && 'Seas ' + get('local seas')].filter(Boolean);
         const when = Mr.issued ? new Date(Mr.issued).toLocaleString('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
         S.push({ h: `Bahamas Met (${name})`, t: bits.join(' ') + (when ? ` Issued ${when}${now - Mr.issued > 18 * HOUR ? ', the latest they have posted' : ''}.` : '') });
       }
