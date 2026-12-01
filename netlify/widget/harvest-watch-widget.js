@@ -1,8 +1,8 @@
 // Harvest Watch widget for iPhone, run by the free Scriptable app.  HARVEST_WATCH_WIDGET v1
 // =========================================================================================
-// Install: Scriptable (App Store) → + → paste all of this → name it "Harvest Watch".
-// Then long-press the Home Screen (or Lock Screen) → + → Scriptable → pick a size →
-// tap the widget while it wiggles → Script: Harvest Watch.  (Full steps: docs/widget.md.)
+// Install: Scriptable (App Store) -> + -> paste all of this -> name it "Harvest Watch".
+// Then long-press the Home Screen (or Lock Screen) -> + -> Scriptable -> pick a size ->
+// tap the widget while it wiggles -> Script: Harvest Watch.  (Full steps: docs/widget.md.)
 //
 //   Small       wind now, the anchor watch, the boat's state. Tap: switch the state.
 //   Medium      + depth, the next 12 h of wind, and Sailing / Motoring / Anchored
@@ -23,10 +23,10 @@ const FB_API_KEY = 'AIzaSyCC_GubRIr1TV6pGHs0FgV7BoYfzQGuANE';               // p
 const FSB = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
 const STATES = ['sailing', 'motoring', 'anchored'];
 const LABEL = { sailing: 'Sailing', motoring: 'Motoring', anchored: 'Anchored' };
-const ICON = { sailing: '⛵', motoring: '⚙︎', anchored: '⚓' };
+const ICON = { sailing: '\u{26F5}', motoring: '\u{2699}\u{FE0E}', anchored: '\u{2693}' };
 const KC_REFRESH = 'harvestwatch.refresh', KC_EMAIL = 'harvestwatch.email';
 
-// ─── colours (light, dark) ───────────────────────────────────────────────
+//  colours (light, dark) 
 const C = {
   bg: Color.dynamic(new Color('#f4f1ea'), new Color('#0f1923')),
   card: Color.dynamic(new Color('#ffffff'), new Color('#1a2632')),
@@ -42,7 +42,7 @@ const C = {
 const BANDS = [[0, '#7fb8ea'], [5, '#5aa7e6'], [8, '#3fbf9a'], [11, '#7dd35a'], [14, '#d8e04a'], [17, '#f2b33a'], [21, '#ee7d32'], [25, '#e0482e'], [30, '#b8233d'], [35, '#8a1f5a']];
 const bandColor = kn => new Color((BANDS.filter(b => kn >= b[0]).pop() || BANDS[0])[1]);
 
-// ─── small helpers ───────────────────────────────────────────────────────
+//  small helpers 
 const val = f => f == null ? null : 'doubleValue' in f ? +f.doubleValue : 'integerValue' in f ? +f.integerValue
   : 'stringValue' in f ? f.stringValue : 'booleanValue' in f ? f.booleanValue : null;
 const compass = d => ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
@@ -66,7 +66,7 @@ async function getDoc(path) {
   } catch (e) { return null; }
 }
 
-// ─── the data, with the last good copy kept for when there's no signal ───
+//  the data, with the last good copy kept for when there's no signal 
 async function load(withForecast) {
   const [tel, pos, al, bs, br] = await Promise.all([getDoc(`telemetry/${VESSEL}`), getDoc(`vessels/${VESSEL}`),
     getDoc(`alarms/${VESSEL}`), getDoc(`boatstate/${VESSEL}`), withForecast ? getDoc(`weather/${VESSEL}-briefing`) : null]);
@@ -112,7 +112,7 @@ async function load(withForecast) {
   return D;
 }
 
-// ─── signing in and switching the state ──────────────────────────────────
+//  signing in and switching the state 
 async function signIn() {
   const a = new Alert();
   a.title = 'Sign in to Harvest Watch';
@@ -161,7 +161,7 @@ async function setState(state) {
 async function say(title, msg) { const a = new Alert(); a.title = title; a.message = msg; a.addAction('OK'); await a.presentAlert(); }
 async function notify(title, body) { try { const n = new Notification(); n.title = title; n.body = body; await n.schedule(); } catch (e) {} }
 
-// ─── drawing ─────────────────────────────────────────────────────────────
+//  drawing 
 function txt(stack, s, size, color, weight) {
   const t = stack.addText(String(s));
   t.font = weight === 'bold' ? Font.boldSystemFont(size) : weight === 'semi' ? Font.semiboldSystemFont(size) : weight === 'round' ? Font.boldRoundedSystemFont(size) : Font.systemFont(size);
@@ -171,17 +171,17 @@ function txt(stack, s, size, color, weight) {
 function anchorLine(D) {
   const A = D.anchor;
   if (!A) return { s: 'Anchor watch: no data', c: C.muted };
-  if (!A.armed) return { s: '⚓ Watch off', c: C.muted };
-  if (A.dist == null) return { s: `⚓ Watch on · ${Math.round(A.radius)} ft`, c: C.ok };
+  if (!A.armed) return { s: '\u{2693} Watch off', c: C.muted };
+  if (A.dist == null) return { s: `\u{2693} Watch on \u{B7} ${Math.round(A.radius)} ft`, c: C.ok };
   const f = A.dist / Math.max(1, A.radius);
-  return { s: `⚓ ${Math.round(A.dist)} / ${Math.round(A.radius)} ft`, c: f >= 1 ? C.bad : f >= .8 ? C.warn : C.ok, alarm: f >= 1 };
+  return { s: `\u{2693} ${Math.round(A.dist)} / ${Math.round(A.radius)} ft`, c: f >= 1 ? C.bad : f >= .8 ? C.warn : C.ok, alarm: f >= 1 };
 }
 function windText(D) {
   const W = D.wind;
   const newest = Math.max(W && W.at || 0, D.anchor && D.anchor.at || 0);
   if (!W || W.tws == null) return { big: '--', small: newest && Date.now() - newest > 30 * 60000 ? 'Vesper off' : 'no wind data' };
   if (!W.at || Date.now() - W.at > 30 * 60000)              // the Vesper is off: say so, with the last reading
-    return { big: '--', small: `Vesper off · last ${Math.round(W.tws)} kn ${ago(W.at)}` };
+    return { big: '--', small: `Vesper off \u{B7} last ${Math.round(W.tws)} kn ${ago(W.at)}` };
   return { big: `${Math.round(W.tws)}`, unit: 'kn', dir: W.twd != null ? compass(W.twd) : '', small: W.gust != null ? `gust ${Math.round(W.gust)}` : '' };
 }
 function shownState(D) { const S = D.state; return S ? (S.pending ? S.want : S.state) : null; }
@@ -206,7 +206,7 @@ function header(w, D, size) {
   const row = w.addStack(); row.centerAlignContent();
   txt(row, BOAT, size, C.muted, 'semi'); row.addSpacer();
   const st = shownState(D);
-  if (st) { const t = txt(row, `${ICON[st]} ${LABEL[st]}${D.state.pending ? '…' : ''}`, size, C.stateBg[st], 'bold'); }
+  if (st) { const t = txt(row, `${ICON[st]} ${LABEL[st]}${D.state.pending ? '\u{2026}' : ''}`, size, C.stateBg[st], 'bold'); }
 }
 function windBlock(stack, D, big) {
   const W = windText(D), row = stack.addStack(); row.bottomAlignContent();
@@ -217,67 +217,90 @@ function windBlock(stack, D, big) {
 const bandColorText = kn => kn >= 25 ? C.bad : kn >= 18 ? C.warn : C.ink;
 function footer(stack, D) {
   const t = Math.max(D.wind && D.wind.at || 0, D.anchor && D.anchor.at || 0);   // the newest word from the boat
-  txt(stack, `${D.offline ? 'offline · ' : ''}${t ? ago(t) : ''}`, 9, D.offline ? C.warn : C.muted);
+  txt(stack, `${D.offline ? 'offline \u{B7} ' : ''}${t ? ago(t) : ''}`, 9, D.offline ? C.warn : C.muted);
 }
 
 function small(D) {
   const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(12, 12, 10, 12);
   header(w, D, 10); w.addSpacer(4);
   windBlock(w, D, 34); w.addSpacer();
-  const A = anchorLine(D); txt(w, A.alarm ? `${A.s} ⚠` : A.s, 12, A.c, 'semi');
+  const A = anchorLine(D); txt(w, A.alarm ? `${A.s} \u{26A0}` : A.s, 12, A.c, 'semi');
   footer(w, D);
   w.url = runUrl(null);                     // tap: a menu to switch the state
   return w;
 }
-function medium(D, large) {
+function stateButton(stack, s, cur, w, h, size) {
+  const b = stack.addStack(); b.size = new Size(w, h); b.cornerRadius = 9; b.centerAlignContent();
+  b.backgroundColor = s === cur ? C.stateBg[s] : C.card; b.url = runUrl(s);       // runs this script with the state
+  b.addSpacer(); txt(b, `${ICON[s]} ${LABEL[s]}`, size, s === cur ? Color.white() : C.ink, 'semi'); b.addSpacer();
+}
+function medium(D) {
   const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(12, 14, 10, 12);
   header(w, D, 11); w.addSpacer(4);
-  const body = w.addStack(); body.layoutHorizontally();
+  const body = w.addStack(); body.layoutHorizontally(); body.topAlignContent();
   const left = body.addStack(); left.layoutVertically();
-  windBlock(left, D, large ? 40 : 30); left.addSpacer(3);
-  const A = anchorLine(D); txt(left, A.alarm ? `${A.s} ⚠` : A.s, 12, A.c, 'semi');
+  windBlock(left, D, 30); left.addSpacer(3);
+  const A = anchorLine(D); txt(left, A.alarm ? `${A.s} \u26A0` : A.s, 12, A.c, 'semi');
   if (D.wind && D.wind.depth != null) txt(left, `Depth ${D.wind.depth.toFixed(1)} ft`, 11, C.muted);
-  left.addSpacer();
-  const img = chart(D, large ? 24 : 12, large ? 196 : 150, large ? 64 : 34);
-  if (img) { const im = left.addImage(img); im.imageSize = new Size(large ? 196 : 150, large ? 64 : 34); }
-  if (D.fc) txt(left, `${D.fc.model} · next ${large ? 24 : 12} h`, 8, C.muted);
+  left.addSpacer(5);
+  const img = chart(D, 12, 150, 30);
+  if (img) { const im = left.addImage(img); im.imageSize = new Size(150, 30); }
+  if (D.fc) txt(left, `${D.fc.model} \u00B7 next 12 h`, 8, C.muted);
   body.addSpacer();
-  // the state buttons: each runs this script with its state
-  const right = body.addStack(); right.layoutVertically(); right.size = new Size(large ? 104 : 92, 0);
+  const right = body.addStack(); right.layoutVertically();
   const cur = shownState(D);
-  STATES.forEach((s, k) => {
-    if (k) right.addSpacer(5);
-    const b = right.addStack(); b.size = new Size(large ? 104 : 92, large ? 40 : 30); b.cornerRadius = 9; b.centerAlignContent();
-    b.backgroundColor = s === cur ? C.stateBg[s] : C.card; b.url = runUrl(s);
-    b.addSpacer(); txt(b, `${ICON[s]} ${LABEL[s]}`, 11, s === cur ? Color.white() : C.ink, 'semi'); b.addSpacer();
-  });
+  STATES.forEach((s, k) => { if (k) right.addSpacer(5); stateButton(right, s, cur, 92, 30, 11); });
   right.addSpacer(4);
   footer(right, D);
-  if (large && D.briefing) {
-    w.addSpacer(8);
-    txt(w, D.briefing.title || 'Daily briefing', 11, C.accent, 'semi');
-    for (const l of D.briefing.lines.slice(1, 4)) { const t = txt(w, l, 10, C.ink); t.lineLimit = 2; }
-  }
+  w.addSpacer();
   w.url = runUrl(null);                     // elsewhere on it: the menu (switch, or open the app)
+  return w;
+}
+// Large, and any taller size iOS offers: everything in rows, the buttons across.
+function big(D) {
+  const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(14, 16, 12, 16);
+  header(w, D, 12); w.addSpacer(6);
+  const top = w.addStack(); top.layoutHorizontally(); top.topAlignContent();
+  const l = top.addStack(); l.layoutVertically(); windBlock(l, D, 44);
+  top.addSpacer();
+  const r = top.addStack(); r.layoutVertically();
+  const A = anchorLine(D); txt(r, A.alarm ? `${A.s} \u26A0` : A.s, 14, A.c, 'semi');
+  if (D.wind && D.wind.depth != null) txt(r, `Depth ${D.wind.depth.toFixed(1)} ft`, 12, C.muted);
+  footer(r, D);
+  w.addSpacer(12);
+  const row = w.addStack(); row.layoutHorizontally();
+  const cur = shownState(D);
+  STATES.forEach((s, k) => { if (k) row.addSpacer(8); stateButton(row, s, cur, 96, 40, 13); });
+  w.addSpacer(14);
+  const img = chart(D, 24, 308, 76);
+  if (img) { const im = w.addImage(img); im.imageSize = new Size(308, 76); }
+  if (D.fc) txt(w, `${D.fc.model} \u00B7 next 24 h, gusts as ticks`, 9, C.muted);
+  if (D.briefing) {
+    w.addSpacer(12);
+    txt(w, D.briefing.title || 'Daily briefing', 12, C.accent, 'semi');
+    for (const ln of D.briefing.lines.slice(1, 4)) { w.addSpacer(2); const t = txt(w, ln, 11, C.ink); t.lineLimit = 2; }
+  }
+  w.addSpacer();
+  w.url = runUrl(null);
   return w;
 }
 function lockScreen(D, family) {
   const w = new ListWidget(), W = windText(D), A = anchorLine(D), st = shownState(D);
   const wind = W.unit ? `${W.big} kn ${W.dir}${D.wind.gust != null ? ` g${Math.round(D.wind.gust)}` : ''}` : W.small.startsWith('Vesper') ? 'Vesper off' : 'no wind';
-  if (family === 'accessoryInline') { txt(w, `${wind} · ${A.s.replace('⚓ ', '⚓')}`, 12); }
+  if (family === 'accessoryInline') { txt(w, `${wind} \u{B7} ${A.s.replace('\u{2693} ', '\u{2693}')}`, 12); }
   else if (family === 'accessoryCircular') {
     w.addSpacer(); const t = txt(w, W.big, 20, null, 'round'); t.centerAlignText();
     const u = txt(w, W.dir || 'kn', 10); u.centerAlignText(); w.addSpacer();
   } else {
-    txt(w, `${st ? ICON[st] + ' ' + LABEL[st] : BOAT} · ${wind}`, 13, null, 'semi');
-    txt(w, A.alarm ? `${A.s} ⚠` : A.s, 12);
+    txt(w, `${st ? ICON[st] + ' ' + LABEL[st] : BOAT} \u{B7} ${wind}`, 13, null, 'semi');
+    txt(w, A.alarm ? `${A.s} \u{26A0}` : A.s, 12);
     txt(w, ago(Math.max(D.wind && D.wind.at || 0, D.anchor && D.anchor.at || 0)), 10);
   }
   w.url = runUrl(null);
   return w;
 }
 
-// ─── run ─────────────────────────────────────────────────────────────────
+//  run 
 async function menu(D) {
   const a = new Alert(), S = D.state, st = shownState(D);
   a.title = `${BOAT}: ${st ? LABEL[st] : 'state unknown'}`;
@@ -298,10 +321,12 @@ async function switchTo(s) {
   }
 }
 
-const family = config.widgetFamily || 'medium';
+const family = String(config.widgetFamily || 'medium');
 if (config.runsInWidget) {
-  const D = await load(['medium', 'large', 'extraLarge'].includes(family));
-  const w = family === 'small' ? small(D) : family.startsWith('accessory') ? lockScreen(D, family) : medium(D, family === 'large' || family === 'extraLarge');
+  // small, medium, the Lock Screen shapes - and anything else (large, or a newer taller size) gets the big layout
+  const kind = family === 'small' ? 'small' : family === 'medium' ? 'medium' : family.startsWith('accessory') ? 'lock' : 'big';
+  const D = await load(kind === 'medium' || kind === 'big');
+  const w = kind === 'small' ? small(D) : kind === 'lock' ? lockScreen(D, family) : kind === 'medium' ? medium(D) : big(D);
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   Script.setWidget(w);
 } else {
@@ -309,7 +334,7 @@ if (config.runsInWidget) {
   if (want) await switchTo(want);
   else {
     const D = await load(true);
-    if (args.queryParameters && 'preview' in args.queryParameters) await medium(D, false).presentMedium();
+    if (args.queryParameters && 'preview' in args.queryParameters) await medium(D).presentMedium();
     else await menu(D);
   }
 }

@@ -30,7 +30,8 @@ Switching the state writes the same request as the app's Instruments switch
    sign-in pass is kept, in the iPhone keychain, never the password.
 5. Add the widget: long-press an empty spot on the Home Screen → **Edit** → **Add Widget** →
    Scriptable → choose Small, Medium or Large → Add Widget. While it's still wiggling, tap it →
-   **Script: Harvest Watch** → leave "When Interacting" as **Run Script** → tap outside.
+   **Script: Harvest Watch** → set **When Interacting** to **Run Script** (not Open Script) →
+   tap outside.
 6. Lock Screen: long-press the Lock Screen → Customize → Lock Screen → tap the widget area →
    Scriptable → pick a shape → tap it → Script: Harvest Watch.
 
@@ -41,5 +42,7 @@ Switching the state writes the same request as the app's Instruments switch
 - **After a switch** Scriptable opens briefly, sends it, and closes; a notification confirms.
   The widget shows the new state at its next refresh (as "Sailing…" until the boat confirms).
 - **Updating the script:** copy it again from the same address and paste it over the old one.
+  (The script is plain ASCII - emoji are written as codes like `\u{2693}` - so copying it from
+  Safari can't garble them.)
 - **Signing in again:** if the password changes, the next switch asks again.
 - If "Open Harvest Watch" goes to the wrong place, change `APP_URL` at the top of the script.
