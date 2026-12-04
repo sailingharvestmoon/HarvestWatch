@@ -5454,7 +5454,7 @@ const LB = { d: null, st: null, ed: null, at: 0, cache: null, boats: [], names: 
              f: null, view: 'list', more: 60, omap: null, olay: null, ofit: '', tracks: {}, qT: 0, edId: null };
 const LBF0 = { q: '', y: '', m: '', boat: '', area: '', role: '', src: '', pass: false, night: false, sort: 'new', hidden: false };
 LB.f = Object.assign({}, LBF0);
-const LB_HM = 'Harvest Moon';
+const LB_OWN = 'Island Packet 380', LB_OWN_NAME = 'Harvest Moon';   // her own trips are logged under her model
 const LB_SRC = { auto: 'Logged by the boat', sailties: 'From SailTies', manual: 'Added by hand' };
 const LB_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Waters, by box, first match wins: [name, country, south, north, west, east].
@@ -5575,19 +5575,19 @@ function lbEntries() {
   for (const t of auto) {
     if (!t || !t.id || !t.t0) continue;
     const e = { id: String(t.id), src: 'auto', t0: t.t0, t1: Math.max(t.t0, t.t1 || t.t0), a: t.a, b: t.b || t.a, nm: t.nm || 0,
-                boat: LB_HM, role: 'Skipper', crew: '', notes: '', title: '', sig: '', open: !!t.open, sum: t };
+                boat: LB_OWN, role: 'Skipper', crew: '', notes: '', title: '', sig: '', open: !!t.open, sum: t };
     e.d0 = lbYmd(e.t0); e.d1 = lbYmd(e.t1); e.s = e.t1 - e.t0;
     e.from = lbPlace(e.a); e.to = lbPlace(e.b);
     e.night = lbNight(e.t0, e.t1, e.a, e.b);
     out.push(e); (autoDay[e.d0] = autoDay[e.d0] || []).push(e.nm);
   }
   for (const v of (LB.st && LB.st.voyages) || []) {      // unless the boat logged that day's sail herself
-    if (v.boat === LB_HM && (autoDay[v.d0] || []).some(nm => Math.abs(nm - v.nm) <= Math.max(3, v.nm * .35))) continue;
+    if (v.boat === LB_OWN && (autoDay[v.d0] || []).some(nm => Math.abs(nm - v.nm) <= Math.max(3, v.nm * .35))) continue;
     out.push(lbRec(v, 'sailties'));
   }
   for (const v of ED.add || []) if (v && v.id && /^\d{4}-\d\d-\d\d$/.test(v.d0 || '')) out.push(lbRec(v, 'manual'));
   out.sort((x, y) => y.t0 - x.t0);
-  const boats = [LB_HM];                                  // a fixed order, so each boat keeps its colour
+  const boats = [LB_OWN];                                 // a fixed order, so each boat keeps its colour
   for (const b of (LB.st && LB.st.boats) || []) if (!boats.includes(b.name)) boats.push(b.name);
   for (const e of out) {
     e.orig = { title: e.title, boat: e.boat, role: e.role, crew: e.crew, notes: e.notes };
@@ -5603,7 +5603,7 @@ function lbEntries() {
     e.year = e.d0.slice(0, 4); e.ym = e.d0.slice(0, 7);
     e.pass = e.nm >= 60; e.overnight = e.night >= 1 || e.d1 !== e.d0;
     const info = lbBoatInfo(e.boat);
-    e.hay = lbFold([e.name, e.route, e.boat, info ? info.make + ' ' + info.model : '', e.role, e.crew, e.sig, e.notes,
+    e.hay = lbFold([e.name, e.route, e.boat, info ? info.make + ' ' + info.model : '', e.boat === LB_OWN ? LB_OWN_NAME : '', e.role, e.crew, e.sig, e.notes,
                     e.area, e.area1, e.c0, e.c1, LB_SRC[e.src], lbMonthName(e.ym)].join(' '));
   }
   for (const e of out.slice().reverse()) if (e.boat && !boats.includes(e.boat)) boats.push(e.boat);
@@ -5611,6 +5611,12 @@ function lbEntries() {
   return (LB.cache = out);
 }
 const lbBoatInfo = b => b ? ((LB.st && LB.st.boats) || []).find(x => x.name === b) || null : null;
+function lbBoatSub(b) {      // under a boat's name: Harvest Moon for her, else make and model when they add anything
+  const info = lbBoatInfo(b); if (!info) return '';
+  if (b === LB_OWN) return LB_OWN_NAME;
+  const mm = `${info.make} ${info.model}`;
+  return lbFold(mm).replace(/\W/g, '') === lbFold(b).replace(/\W/g, '') ? '' : mm;
+}
 function lbBoatVar(b) { if (!b) return 'var(--b0)'; const i = LB.boats.indexOf(b); return i >= 0 && i < 8 ? `var(--b${i + 1})` : 'var(--b0)'; }
 function lbCss(v) {           // a colour for Leaflet, which can't read CSS variables
   const m = /var\((--[\w-]+)\)/.exec(v);
@@ -5667,7 +5673,7 @@ function paintLog() {
   rows.push(`<div class="lbc-sum"><div><b>${lbNm(s.nm)}</b><small>nm sailed</small></div><div><b>${s.days.size}</b><small>days at sea</small></div><div><b>${s.n}</b><small>voyage${s.n > 1 ? 's' : ''}</small></div></div>`);
   for (const e of all.filter(e => !e.open).slice(0, 3)) {
     rows.push(`<button class="row" onclick="openTrip('${esc(e.id)}')"><div class="txt"><b>${esc(e.name)}</b>`
-      + `<small>${lbDates(e, false)} · ${lbNm(e.nm)} nm${e.s ? ' · ' + lbDur(e.s) : ''}${e.boat !== LB_HM ? ' · ' + esc(e.boat || 'no boat recorded') : ''}</small></div><span class="chev">›</span></button>`);
+      + `<small>${lbDates(e, false)} · ${lbNm(e.nm)} nm${e.s ? ' · ' + lbDur(e.s) : ''}${e.boat !== LB_OWN ? ' · ' + esc(e.boat || 'no boat recorded') : ''}</small></div><span class="chev">›</span></button>`);
   }
   rows.push(`<button class="row lbc-open" onclick="openLogbook()"><div class="ico">📓</div><div class="txt"><b>Open the logbook</b><small>All ${s.n} since ${LB_MON[first.getMonth()]} ${first.getFullYear()} · search, filter, map, résumé</small></div><span class="chev">›</span></button>`);
   el.innerHTML = rows.join('');
@@ -5711,7 +5717,7 @@ function lbRepaint() {
   const hid = lbEntries().filter(e => e.hide).length, lastSt = LB.st && (LB.st.voyages || [])[0];
   $('lbFoot').innerHTML = `<div class="btn-row" style="margin-top:14px">${list.length ? `<button class="btn" onclick="lbCsv()">Export ${list.length === lbEntries().length ? 'all' : 'these'} ${list.length} (CSV)</button>` : ''}`
     + `${hid ? `<button class="btn" onclick="lbSet('hidden',!LB.f.hidden)">${LB.f.hidden ? 'Leave out' : 'Show'} ${hid} hidden</button>` : ''}</div>`
-    + `<p class="note" style="margin:10px 4px 0;">Harvest Moon logs her own trips. ${lastSt ? `Voyages up to ${lbDates(lbRec(lastSt, 'sailties'))} were brought in from SailTies.` : 'The voyages from SailTies haven’t loaded yet.'} Sailing another boat? Add it with ＋ Add.</p>`;
+    + `<p class="note" style="margin:10px 4px 0;">Harvest Moon (Island Packet 380) logs her own trips. ${lastSt ? `Voyages up to ${lbDates(lbRec(lastSt, 'sailties'))} were brought in from SailTies.` : 'The voyages from SailTies haven’t loaded yet.'} Sailing another boat? Add it with ＋ Add.</p>`;
 }
 const LB_CV = '<svg class="cv" viewBox="0 0 10 10"><path d="M1.5 3.5L5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function paintLogChips() {
@@ -5911,7 +5917,7 @@ function lbResume(list, s) {
   for (const [b, B] of Object.entries(s.boats).sort((x, y) => y[1].nm - x[1].nm)) {
     const info = lbBoatInfo(b), col = lbBoatVar(b);
     h += `<button class="row" onclick="lbSet('boat',${esc(JSON.stringify(b || '-'))});lbSetView('list')"><div class="txt"><b><i class="bdot" style="background:${col}"></i>${esc(b || 'No boat recorded')}</b>`
-      + `<small>${info ? `${esc(info.make)} ${esc(info.model)} · ${info.loa_ft} ft (${info.loa_m} m) · ` : ''}${B.n} voyage${B.n > 1 ? 's' : ''}</small>`
+      + `<small>${info ? `${lbBoatSub(b) ? esc(lbBoatSub(b)) + ' · ' : ''}${info.loa_ft} ft (${info.loa_m} m) · ` : ''}${B.n} voyage${B.n > 1 ? 's' : ''}</small>`
       + `<div class="lbx-share"><i style="width:${Math.max(1, 100 * B.nm / s.nm).toFixed(1)}%;background:${col}"></i></div></div><span class="val">${lbNm(B.nm)} nm</span></button>`;
   }
   h += '</div><div class="section-title">Where <span style="text-transform:none;letter-spacing:0">(voyages)</span></div><div class="list">';
@@ -5975,7 +5981,7 @@ const LB_WHY = { stopped: 'It ended when she had stayed in one spot for half an 
 function lbDetails(e) {
   const info = lbBoatInfo(e.boat), rows = [];
   const kv = (k, v) => `<div class="row"><div class="txt"><b style="font-weight:500">${k}</b></div><span class="val">${v}</span></div>`;
-  rows.push(kv('Boat', e.boat ? `<i class="bdot" style="background:${lbBoatVar(e.boat)}"></i>${esc(e.boat)}${info ? `<br><small style="color:var(--muted)">${esc(info.make)} ${esc(info.model)} · ${info.loa_ft} ft</small>` : ''}` : 'Not recorded'));
+  rows.push(kv('Boat', e.boat ? `<i class="bdot" style="background:${lbBoatVar(e.boat)}"></i>${esc(e.boat)}${info ? `<br><small style="color:var(--muted)">${lbBoatSub(e.boat) ? esc(lbBoatSub(e.boat)) + ' · ' : ''}${info.loa_ft} ft</small>` : ''}` : 'Not recorded'));
   rows.push(kv('Role', esc(e.role)));
   if (e.src === 'auto') rows.push(kv('At night', `${Math.round(e.night * 10) / 10} h`));
   if (e.crew) rows.push(kv('Crew', esc(e.crew)));
