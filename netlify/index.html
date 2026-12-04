@@ -250,6 +250,88 @@ input[type=range]::-moz-range-thumb { width:28px; height:28px; border-radius:50%
 .lb-stats b { font-size:17px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .lb-stats i { font-style:normal; font-size:12px; color:var(--muted); font-weight:500; }
 .lb-graph text { font-size:10px; fill:var(--muted); font-variant-numeric:tabular-nums; }
+/* logbook page: boats keep one colour each everywhere (chart, map, list); checked for colour-blind separation */
+:root { --b1:#257de0; --b2:#f47230; --b3:#00b894; --b4:#f2a600; --b5:#ee7fac; --b6:#008a17; --b7:#6a4ce2; --b8:#ec4647; --b0:#9aa4ae; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --b1:#338ced; --b2:#e76624; --b3:#00a888; --b4:#d28e05; --b5:#e24d8b; --b6:#0aac23; --b7:#9887ef; --b8:#eb6263; --b0:#5d7183; } }
+:root[data-theme="dark"] { --b1:#338ced; --b2:#e76624; --b3:#00a888; --b4:#d28e05; --b5:#e24d8b; --b6:#0aac23; --b7:#9887ef; --b8:#eb6263; --b0:#5d7183; }
+.lbc-sum { display:grid; grid-template-columns:repeat(3,1fr); padding:12px 4px 10px; border-bottom:1px solid var(--line); }
+.lbc-sum div { text-align:center; min-width:0; }
+.lbc-sum b { display:block; font-size:21px; font-weight:700; letter-spacing:-.01em; }
+.lbc-sum small { display:block; font-size:11.5px; color:var(--muted); }
+.lbc-sum + .row { border-top:0; }
+.lbc-open .txt b { color:var(--accent); }
+.hd-btn { color:var(--accent); font-weight:600; padding:6px 6px; font-size:15px; }
+.lbx-bar { background:var(--surface); border-bottom:1px solid var(--line); padding:8px 12px 10px; flex:none; }
+.lbx-search { display:flex; align-items:center; gap:8px; background:var(--surface2); border:1px solid var(--line); border-radius:10px; padding:0 4px 0 10px; color:var(--faint); }
+.lbx-search:focus-within { border-color:var(--accent); }
+.lbx-search svg { width:16px; height:16px; flex:none; }
+.lbx-search input { flex:1; min-width:0; border:0; background:none; padding:9px 0; font-size:16px; color:var(--ink); outline:none; }
+.lbx-search button { width:28px; height:28px; border-radius:50%; color:var(--muted); font-size:14px; }
+.lbx-chips { display:flex; gap:6px; overflow-x:auto; margin:8px -12px 0; padding:0 12px; scrollbar-width:none; }
+.lbx-chips::-webkit-scrollbar { display:none; }
+.fchip { position:relative; flex:none; display:inline-flex; align-items:center; gap:5px; padding:6px 11px; border-radius:999px; border:1px solid var(--line); background:var(--surface); font-size:13px; font-weight:600; color:var(--muted); white-space:nowrap; }
+.fchip.on { background:color-mix(in srgb, var(--accent) 12%, var(--surface)); border-color:var(--accent); color:var(--accent); }
+.fchip select { position:absolute; inset:0; width:100%; height:100%; opacity:0; font-size:16px; cursor:pointer; }
+.fchip .cv { width:9px; height:9px; opacity:.7; }
+.fchip.clear { border-style:dashed; }
+.lbx-tiles { margin-top:0; }
+.lbx-tiles b { font-size:18px; }
+.lbx-chart { margin-top:12px; padding:10px 10px 8px; }
+.lbx-chart svg { display:block; width:100%; height:auto; overflow:visible; }
+.lbx-chart text { font-size:9.5px; fill:var(--muted); font-variant-numeric:tabular-nums; }
+.lbx-chart .tot { fill:var(--ink); font-weight:700; font-size:10px; }
+.lbx-col { cursor:pointer; outline:none; }
+.lbx-col .hit { fill:transparent; }
+.lbx-col:hover .hit, .lbx-col:focus-visible .hit { fill:color-mix(in srgb, var(--ink) 6%, transparent); }
+.lbx-col.dim .seg { opacity:.3; }
+.lbx-leg { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted); padding:6px 2px 0; }
+.lbx-leg i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+.lbx-hint { font-size:11.5px; color:var(--faint); padding:4px 2px 0; }
+.lbx-views { margin:14px 0 4px; }
+.lbx-grp { margin-top:8px; }
+.lbx-mh { position:sticky; top:-16px; z-index:5; display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:0 -16px; padding:10px 20px 6px; background:var(--bg); }
+.lbx-mh b { font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.lbx-mh span { font-size:12px; color:var(--faint); font-variant-numeric:tabular-nums; }
+.lbx-list { margin-top:4px; }
+.lbr { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:11px 12px 11px 10px; border-top:1px solid var(--line); }
+.lbr:first-child { border-top:0; }
+.lbr.hid { opacity:.5; }
+.lbr-d { flex:none; width:46px; text-align:center; border-left:3px solid var(--bc, var(--b0)); padding:2px 0 2px 2px; line-height:1.1; }
+.lbr-d b { display:block; font-size:17px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; letter-spacing:-.02em; }
+.lbr-d b.r { font-size:13.5px; }
+.lbr-d small { display:block; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+.lbr-m { flex:1; min-width:0; }
+.lbr-m > b { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lbr-m > small { display:block; color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lbr-m > small.rt { color:var(--faint); }
+.lbr-t { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+.lbr-t em { font-style:normal; font-size:10.5px; font-weight:700; letter-spacing:.03em; padding:2px 6px; border-radius:5px; background:var(--surface2); color:var(--muted); white-space:nowrap; }
+.lbr-t em.pass { background:color-mix(in srgb, var(--accent) 14%, transparent); color:var(--accent); }
+.lbr-t em.crew { background:color-mix(in srgb, var(--teal) 15%, transparent); color:var(--teal); }
+.lbr-t em.live { background:var(--ok); color:#fff; }
+.lbr-n { flex:none; text-align:right; min-width:44px; }
+.lbr-n b { display:block; font-size:18px; font-weight:700; font-variant-numeric:tabular-nums; }
+.lbr-n small { display:block; font-size:11px; color:var(--muted); margin-top:-2px; }
+.bdot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:0; }
+.lbx-more { display:block; width:100%; padding:13px; color:var(--accent); font-weight:600; border-top:1px solid var(--line); }
+.lbx-empty { padding:28px 16px; text-align:center; color:var(--muted); }
+.lbx-empty b { display:block; color:var(--ink); margin-bottom:4px; }
+.lbx-map { height:min(62vh, 520px); border-radius:14px; overflow:hidden; border:1px solid var(--line); background:var(--surface2); margin-top:4px; }
+.lbx-pop b { display:block; font-size:14px; margin-bottom:2px; }
+.lbx-pop span { display:block; color:#5f6f80; font-size:12.5px; }
+.lbx-pop button { margin-top:6px; color:#1f6f9a; font-weight:700; padding:2px 0; }
+.lbx-res .row .val { font-variant-numeric:tabular-nums; color:var(--ink); font-weight:600; }
+.lbx-res .row .txt small { white-space:normal; }
+.lbx-share { height:4px; border-radius:4px; background:var(--surface2); margin-top:6px; overflow:hidden; }
+.lbx-share i { display:block; height:100%; border-radius:4px; }
+.lbx-ok { color:var(--ok); font-weight:700; } .lbx-no { color:var(--faint); font-weight:700; }
+.lb-sheet { position:fixed; z-index:955; max-height:90%; }
+.lb-sheet textarea.text-in { font-size:16px; min-height:76px; resize:vertical; font-variant-numeric:normal; }
+.lb-sheet .text-in { font-size:16px; }
+.lb-sheet .coord-grid .text-in { padding:10px; }
+.lb-det .row { min-height:46px; padding:10px 14px; }
+.lb-det .row .txt small { white-space:normal; }
+.lb-det .row .val { text-align:right; max-width:62%; color:var(--ink); }
 .pol-top { display:flex; align-items:center; gap:10px; }
 .pol-top small { color:var(--muted); font-size:12px; flex:none; width:44px; line-height:1.2; }
 .pol-seg { flex:1; padding:2px; gap:2px; }
@@ -1163,14 +1245,38 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
   <div class="page-foot"><button class="btn primary block" id="apSave" onclick="saveAlertPage()">Save</button></div>
 </div>
 
+<!-- the whole logbook: every voyage, the boat's own and those from SailTies -->
+<div class="page" id="logPage">
+  <div class="page-head">
+    <button class="back" onclick="closeLogbook()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>Boat</button>
+    <b>Logbook</b>
+    <button class="hd-btn" onclick="lbEdit(null)" aria-label="Add a voyage by hand">＋ Add</button>
+  </div>
+  <div class="lbx-bar">
+    <label class="lbx-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input id="lbQ" type="text" enterkeyhint="search" placeholder="Search places, boats, crew, notes" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="lbSearch(this.value)">
+      <button id="lbQx" onclick="$('lbQ').value='';lbSearch('')" aria-label="Clear the search" hidden>✕</button></label>
+    <div class="lbx-chips" id="lbChips"></div>
+  </div>
+  <div class="page-body" id="lbBody"></div>
+</div>
+
 <!-- logbook trip page -->
 <div class="page" id="tripPage">
   <div class="page-head">
-    <button class="back" onclick="closeTrip()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>Boat</button>
+    <button class="back" onclick="closeTrip()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg><span id="tpBack">Boat</span></button>
     <b id="tpTitle"></b>
   </div>
   <div class="page-body" id="tpBody"></div>
-  <div class="page-foot"><button class="btn primary block" onclick="tripGpx()">Export GPX</button></div>
+  <div class="page-foot"><div class="btn-row"><button class="btn" onclick="lbEdit(LB.trId)">Edit</button><button class="btn primary" id="tpGpx" onclick="tripGpx()">Export GPX</button></div></div>
+</div>
+
+<!-- logbook: edit a voyage, or add one by hand -->
+<div class="sheet lb-sheet" id="lbSheet">
+  <div class="grab"></div>
+  <div class="sheet-head"><b id="leTitle">Edit voyage</b><button class="x-btn" onclick="lbEditClose()" aria-label="Close">✕</button></div>
+  <div class="sheet-body" id="leBody"></div>
+  <div class="sheet-foot"><div class="btn-row"><button class="btn danger" id="leDel" onclick="lbEditDel()">Hide</button><button class="btn primary" id="leSave" onclick="lbEditSave()">Save</button></div></div>
 </div>
 
 <!-- polar data page -->
@@ -5333,21 +5439,84 @@ function boatVarNow() {
   const old = age !== null && age > 60 ? ` · last report ${ago(num(t.updatedAt))}` : '';
   return `The Pi is using <span style="font-weight:700;color:var(--ink)">${fmtVar(v)}</span> — ${why}${old}.`;
 }
-// ─── logbook: the Pi's logbook.py writes logbook/<vessel> (every trip's
-// figures) and logtrack/<vessel>-<id> (one trip's track). Place names come
-// from places.json, the same list the weather maps label towns with.
-const LB = { d: null, at: 0, all: false, tr: null, trId: null, map: null, names: {} };
+// ─── logbook ─────────────────────────────────────────────────────────
+// One list of every voyage, from three places:
+//   * the boat's own trips: the Pi's logbook.py writes logbook/<vessel> (every
+//     trip's figures) and logtrack/<vessel>-<id> (one trip's track);
+//   * the past, from SailTies: logbook-sailties.json beside this page (the
+//     resume export of 4 Dec 2026, before the boat logged her own trips);
+//   * voyages added by hand (other boats), and changes to any voyage (name,
+//     boat, role, crew, notes, hidden): logbook/<vessel>-edits, written here.
+// Place names for the boat's own trips come from places.json, the same list
+// the weather maps label towns with.
+const LB = { d: null, st: null, ed: null, at: 0, cache: null, boats: [], names: {},
+             tr: null, trId: null, map: null,
+             f: null, view: 'list', more: 60, omap: null, olay: null, ofit: '', tracks: {}, qT: 0, edId: null };
+const LBF0 = { q: '', y: '', m: '', boat: '', area: '', role: '', src: '', pass: false, night: false, sort: 'new', hidden: false };
+LB.f = Object.assign({}, LBF0);
+const LB_HM = 'Harvest Moon';
+const LB_SRC = { auto: 'Logged by the boat', sailties: 'From SailTies', manual: 'Added by hand' };
+const LB_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Waters, by box, first match wins: [name, country, south, north, west, east].
+// A trip outside them all still counts; it just has no waters. Add boxes as she goes.
+const LB_AREAS = [
+  ['Abacos', 'Bahamas', 25.85, 27.45, -78.7, -76.5],
+  ['Eleuthera & Exumas', 'Bahamas', 23.2, 25.85, -77.4, -75.0],
+  ['Bahamas', 'Bahamas', 20.5, 27.6, -79.6, -72.5],
+  ['Saint Lucia', 'Saint Lucia', 13.6, 14.2, -61.2, -60.75],
+  ['Martinique', 'Martinique', 14.3, 14.95, -61.3, -60.7],
+  ['Maine', 'United States', 43.05, 45.3, -71.1, -66.8],
+  ['Massachusetts & NH', 'United States', 41.9, 43.05, -71.2, -70.3],
+  ['Cape Cod & Islands', 'United States', 41.15, 41.9, -70.75, -69.8],
+  ['Rhode Island', 'United States', 41.15, 41.9, -71.9, -70.75],
+  ['Long Island Sound', 'United States', 40.8, 41.4, -73.8, -71.9],
+  ['New York Harbor', 'United States', 40.45, 40.95, -74.3, -73.8],
+  ['New Jersey coast', 'United States', 38.9, 40.45, -74.6, -73.8],
+  ['Delaware Bay', 'United States', 38.7, 39.7, -75.7, -74.8],
+  ['Chesapeake Bay', 'United States', 36.8, 39.7, -77.5, -75.7],
+  ['Carolinas', 'United States', 32.0, 36.8, -81.0, -75.0],
+  ['Georgia', 'United States', 30.6, 32.0, -82.0, -80.5],
+  ['Florida Panhandle', 'United States', 29.5, 31.0, -88.0, -84.0],
+  ['Florida', 'United States', 24.3, 30.6, -83.5, -79.9],
+  ['United States', 'United States', 24.0, 49.5, -125.0, -66.5]
+];
+const LB_NONTIDAL = new Set(['Saint Lucia', 'Martinique']);       // the Caribbean, as SailTies counts it
+const LB_AREA_C = Object.fromEntries(LB_AREAS.map(w => [w[0], w[1]]));
+function lbWaters(p) {
+  if (!p || p[0] == null) return null;
+  for (const w of LB_AREAS) if (p[0] >= w[2] && p[0] <= w[3] && p[1] >= w[4] && p[1] <= w[5]) return w;
+  return null;
+}
 async function lbFetch(path) {
   try {
     const r = await fetch(`${FSB}/${path}`, { cache: 'no-store' }); if (!r.ok) return null;
     return JSON.parse(str(((await r.json()).fields || {}).data) || 'null');
   } catch (e) { return null; }
 }
-async function lbLoad() {
+// The edits document as it is now: {ok, d}. ok is false when the cloud couldn't be
+// reached, so a save never writes over edits it couldn't read; d is null before the first.
+async function lbEdGet() {
+  try {
+    const r = await fetch(`${FSB}/logbook/${VESSEL}-edits`, { cache: 'no-store' });
+    if (r.status === 404) return { ok: true, d: null };
+    if (!r.ok) return { ok: false };
+    return { ok: true, d: JSON.parse(str(((await r.json()).fields || {}).data) || 'null') };
+  } catch (e) { return { ok: false }; }
+}
+const lbEdPut = D => fsSend(`${FSB}/logbook/${VESSEL}-edits`, { data: fS(JSON.stringify(D)), at: fI(Date.now()) });
+async function lbLoad(force) {
   paintLog();
-  if (LB.at && Date.now() - LB.at < 60000) return;
-  LB.d = await lbFetch(`logbook/${VESSEL}`); LB.at = Date.now(); paintLog();
-  if (LB.d && !WPL.list) { await wmPlacesLoad(); LB.names = {}; paintLog(); }
+  if (!force && LB.at && Date.now() - LB.at < 60000) return;
+  const [d, ed, st] = await Promise.all([lbFetch(`logbook/${VESSEL}`), lbEdGet(),
+    LB.st || fetch('logbook-sailties.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null)]);
+  if (d || !LB.d) LB.d = d;
+  if (ed.ok) LB.ed = ed.d;
+  LB.st = st; LB.at = Date.now(); lbChanged();
+  if (!WPL.list) { await wmPlacesLoad(); LB.names = {}; lbChanged(); }
+}
+function lbChanged() {
+  LB.cache = null; paintLog(); lbRepaint();
+  if (LB.trId && $('tripPage').classList.contains('open') && (LB.tr || {}).src !== undefined) paintTrip();
 }
 function lbPlace(p) {
   if (!p || p[0] == null) return '—';
@@ -5366,57 +5535,492 @@ function lbPlace(p) {
 const lbDur = s => { const n = Math.max(0, Math.round(s / 60)), d = Math.floor(n / 1440), h = Math.floor(n % 1440 / 60), m = n % 60; return d ? `${d} d ${h} h` : h ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m`; };
 const lbDay = t => new Date(t * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const lbTime = t => new Date(t * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-const lbRoute = t => { const a = lbPlace(t.a), b = lbPlace(t.b); return a === b ? `Round trip from ${a}` : `${a} → ${b}`; };
+const lbYmd = t => { const d = new Date(t * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const lbDate = ymd => { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d || 1, 12); };
+const lbMonthName = ym => lbDate(ym.slice(0, 7) + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+const lbNm = v => v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+const lbFold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// "Fri, Nov 27, 2026" · "Nov 1 – 6, 2026" · "Nov 30 – Dec 2, 2026"
+function lbDates(e, withYear = true) {
+  const a = lbDate(e.d0), b = lbDate(e.d1), Y = withYear ? `, ${b.getFullYear()}` : '';
+  if (e.d0 === e.d1) return a.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + Y;
+  const sameM = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+  return `${LB_MON[a.getMonth()]} ${a.getDate()}${a.getFullYear() !== b.getFullYear() ? ', ' + a.getFullYear() : ''} – ${sameM ? '' : LB_MON[b.getMonth()] + ' '}${b.getDate()}${Y}`;
+}
+// Hours of darkness under way (sun below the horizon), her position taken
+// along the straight line from start to finish.
+function lbNight(t0, t1, a, b) {
+  const span = t1 - t0; if (!a || a[0] == null || !(span > 0)) return 0;
+  if (!b || b[0] == null) b = a;
+  const n = Math.min(720, Math.max(6, Math.ceil(span / 600))); let dark = 0;
+  for (let i = 0; i < n; i++) {
+    const f = (i + .5) / n;
+    if (pxSun(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, (t0 + f * span) * 1000) < -0.833) dark++;
+  }
+  return Math.round(dark / n * span / 360) / 10;
+}
+function lbRec(v, src) {      // a SailTies voyage or one added by hand -> a logbook entry
+  const n = src === 'sailties' ? (+String(v.id).split('-').pop() || 1) : 1, d = lbDate(v.d0);
+  d.setHours(src === 'sailties' ? 6 + 4 * n : 12, 0, 0, 0);       // only the day is known: keeps a day's voyages in order
+  const t0 = d.getTime() / 1000, s = Math.max(0, +v.s || 0);
+  return { id: String(v.id), src, t0, t1: t0 + s, d0: v.d0, d1: v.d1 && v.d1 >= v.d0 ? v.d1 : v.d0,
+           a: v.a || null, b: v.b || v.a || null, from: v.from || '—', to: v.to || '', nm: +v.nm || 0, s,
+           night: +v.night || 0, boat: v.boat || '', role: v.role || 'Skipper', crew: v.crew || '', sig: v.sig || '',
+           tidal: v.tidal, c0: v.c0 || '', c1: v.c1 || '', title: v.title || '', notes: v.notes || '' };
+}
+function lbEntries() {
+  if (LB.cache) return LB.cache;
+  const out = [], D = LB.d || {}, ED = LB.ed || {}, edit = ED.edit || {}, autoDay = {};
+  const auto = (D.trips || []).slice(); if (D.current) auto.unshift(D.current);
+  for (const t of auto) {
+    if (!t || !t.id || !t.t0) continue;
+    const e = { id: String(t.id), src: 'auto', t0: t.t0, t1: Math.max(t.t0, t.t1 || t.t0), a: t.a, b: t.b || t.a, nm: t.nm || 0,
+                boat: LB_HM, role: 'Skipper', crew: '', notes: '', title: '', sig: '', open: !!t.open, sum: t };
+    e.d0 = lbYmd(e.t0); e.d1 = lbYmd(e.t1); e.s = e.t1 - e.t0;
+    e.from = lbPlace(e.a); e.to = lbPlace(e.b);
+    e.night = lbNight(e.t0, e.t1, e.a, e.b);
+    out.push(e); (autoDay[e.d0] = autoDay[e.d0] || []).push(e.nm);
+  }
+  for (const v of (LB.st && LB.st.voyages) || []) {      // unless the boat logged that day's sail herself
+    if (v.boat === LB_HM && (autoDay[v.d0] || []).some(nm => Math.abs(nm - v.nm) <= Math.max(3, v.nm * .35))) continue;
+    out.push(lbRec(v, 'sailties'));
+  }
+  for (const v of ED.add || []) if (v && v.id && /^\d{4}-\d\d-\d\d$/.test(v.d0 || '')) out.push(lbRec(v, 'manual'));
+  out.sort((x, y) => y.t0 - x.t0);
+  const boats = [LB_HM];                                  // a fixed order, so each boat keeps its colour
+  for (const b of (LB.st && LB.st.boats) || []) if (!boats.includes(b.name)) boats.push(b.name);
+  for (const e of out) {
+    e.orig = { title: e.title, boat: e.boat, role: e.role, crew: e.crew, notes: e.notes };
+    const x = edit[e.id];
+    if (x) { for (const k in e.orig) if (typeof x[k] === 'string') e[k] = x[k]; e.hide = !!x.hide; }
+    const w0 = lbWaters(e.a), w1 = lbWaters(e.b);
+    e.area = w0 ? w0[0] : ''; e.area1 = w1 ? w1[0] : e.area;
+    e.c0 = e.c0 || (w0 ? w0[1] : ''); e.c1 = e.c1 || (w1 ? w1[1] : e.c0);
+    if (e.tidal == null) e.tidal = !LB_NONTIDAL.has(e.area);
+    e.round = !e.to || e.to === e.from;
+    e.route = e.round ? `Round trip from ${e.from}` : `${e.from} → ${e.to}`;
+    e.name = e.title || e.route;
+    e.year = e.d0.slice(0, 4); e.ym = e.d0.slice(0, 7);
+    e.pass = e.nm >= 60; e.overnight = e.night >= 1 || e.d1 !== e.d0;
+    const info = lbBoatInfo(e.boat);
+    e.hay = lbFold([e.name, e.route, e.boat, info ? info.make + ' ' + info.model : '', e.role, e.crew, e.sig, e.notes,
+                    e.area, e.area1, e.c0, e.c1, LB_SRC[e.src], lbMonthName(e.ym)].join(' '));
+  }
+  for (const e of out.slice().reverse()) if (e.boat && !boats.includes(e.boat)) boats.push(e.boat);
+  LB.boats = boats;
+  return (LB.cache = out);
+}
+const lbBoatInfo = b => b ? ((LB.st && LB.st.boats) || []).find(x => x.name === b) || null : null;
+function lbBoatVar(b) { if (!b) return 'var(--b0)'; const i = LB.boats.indexOf(b); return i >= 0 && i < 8 ? `var(--b${i + 1})` : 'var(--b0)'; }
+function lbCss(v) {           // a colour for Leaflet, which can't read CSS variables
+  const m = /var\((--[\w-]+)\)/.exec(v);
+  return m ? (getComputedStyle(document.documentElement).getPropertyValue(m[1]).trim() || '#888') : v;
+}
+function lbDaysOf(e, set) {
+  const d = lbDate(e.d0), end = lbDate(e.d1);
+  for (let k = 0; d <= end && k < 400; k++) { set.add(lbYmd(d.getTime() / 1000)); d.setDate(d.getDate() + 1); }
+}
+function lbStats(list) {
+  const s = { n: 0, nm: 0, sec: 0, night: 0, skip: 0, tidal: 0, days: new Set(), boats: {}, ctry: {}, areas: {}, y0: '', y1: '' };
+  for (const e of list) {
+    s.n++; s.nm += e.nm; s.sec += e.s; s.night += e.night || 0;
+    if (e.role === 'Skipper') s.skip += e.nm;
+    if (e.tidal) s.tidal += e.nm;
+    lbDaysOf(e, s.days);
+    const B = s.boats[e.boat] || (s.boats[e.boat] = { nm: 0, n: 0 }); B.nm += e.nm; B.n++;
+    for (const c of new Set([e.c0, e.c1].filter(Boolean))) { const C = s.ctry[c] || (s.ctry[c] = { nm: 0, n: 0 }); C.n++; if (c === (e.c0 || e.c1)) C.nm += e.nm; }
+    for (const a of new Set([e.area, e.area1])) if (a) { const A = s.areas[a] || (s.areas[a] = { n: 0, c: LB_AREA_C[a] }); A.n++; }
+    if (!s.y0 || e.year < s.y0) s.y0 = e.year;
+    if (!s.y1 || e.year > s.y1) s.y1 = e.year;
+  }
+  return s;
+}
+function lbFiltered(anyMonth) {
+  const f = LB.f, words = lbFold(f.q).split(/\s+/).filter(Boolean);
+  return lbEntries().filter(e => (f.hidden || !e.hide)
+    && (!f.y || e.year === f.y) && (anyMonth || !f.m || e.ym === f.m)
+    && (!f.boat || (f.boat === '-' ? !e.boat : e.boat === f.boat))
+    && (!f.area || (f.area[0] === 'c' ? e.c0 === f.area.slice(2) || e.c1 === f.area.slice(2) : e.area === f.area.slice(2) || e.area1 === f.area.slice(2)))
+    && (!f.role || e.role === f.role) && (!f.src || e.src === f.src)
+    && (!f.pass || e.pass) && (!f.night || e.overnight)
+    && words.every(w => e.hay.includes(w)));
+}
+function lbSorted(list) {
+  const s = LB.f.sort;
+  return list.slice().sort(s === 'far' ? (x, y) => y.nm - x.nm || y.t0 - x.t0 : s === 'long' ? (x, y) => y.s - x.s || y.t0 - x.t0
+    : s === 'old' ? (x, y) => x.t0 - y.t0 : (x, y) => y.t0 - x.t0);
+}
+
+// ── the Boat tab's card: the totals, the latest three, and the way in ──
 function paintLog() {
   const el = $('lbCard'); if (!el) return;
   if (!LB.at) { el.innerHTML = '<div class="row"><div class="txt"><small>Loading…</small></div></div>'; return; }
-  const D = LB.d, trips = (D && D.trips) || [], cur = D && D.current, rows = [];
-  if (cur) rows.push(`<button class="row" onclick="openTrip('${esc(cur.id)}')"><div class="ico">⛵</div><div class="txt"><b>Under way from ${esc(lbPlace(cur.a))}</b>`
-    + `<small>Since ${lbDay(cur.t0) === lbDay(Date.now() / 1000) ? '' : lbDay(cur.t0) + ' '}${lbTime(cur.t0)} · ${(cur.nm || 0).toFixed(1)} nm · ${lbDur(cur.t1 - cur.t0)}${D.at ? ' · updated ' + ago(D.at) : ''}</small></div><span class="chev">›</span></button>`);
-  if (!trips.length && !cur) {
-    el.innerHTML = `<div class="row"><div class="ico">📓</div><div class="txt"><b>No trips logged yet</b><small style="white-space:normal">The Pi writes one by itself whenever she leaves anchor or moves off, and finishes it when she anchors, stays put for half an hour, or the Vesper goes off.</small></div></div>`;
+  const D = LB.d || {}, all = lbEntries().filter(e => !e.hide), cur = all.find(e => e.open), rows = [];
+  if (cur) rows.push(`<button class="row" onclick="openTrip('${esc(cur.id)}')"><div class="ico">⛵</div><div class="txt"><b>Under way from ${esc(cur.from)}</b>`
+    + `<small>Since ${cur.d0 === lbYmd(Date.now() / 1000) ? '' : lbDay(cur.t0) + ' '}${lbTime(cur.t0)} · ${(cur.nm || 0).toFixed(1)} nm · ${lbDur(cur.s)}${D.at ? ' · updated ' + ago(D.at) : ''}</small></div><span class="chev">›</span></button>`);
+  if (!all.length) {
+    el.innerHTML = rows.join('') + `<div class="row"><div class="ico">📓</div><div class="txt"><b>No trips logged yet</b><small style="white-space:normal">The Pi writes one by itself whenever she leaves anchor or moves off, and finishes it when she anchors, stays put for half an hour, or the Vesper goes off.</small></div></div>`
+      + `<button class="row lbc-open" onclick="openLogbook()"><div class="txt"><b>Open the logbook</b><small>Add a voyage by hand</small></div><span class="chev">›</span></button>`;
     return;
   }
-  const yr = new Date().getFullYear(), ty = trips.filter(t => new Date(t.t0 * 1000).getFullYear() === yr);
-  const tot = ty.reduce((a, t) => (a.nm += t.nm || 0, a.s += t.sail_s || 0, a.m += t.motor_s || 0, a), { nm: 0, s: 0, m: 0 });
-  if (ty.length) rows.push(`<div class="row"><div class="ico">🧭</div><div class="txt"><b>${yr}: ${Math.round(tot.nm).toLocaleString()} nm in ${ty.length} trip${ty.length > 1 ? 's' : ''}</b><small>${Math.round(tot.s / 3600)} h sailing · ${Math.round(tot.m / 3600)} h motoring</small></div></div>`);
-  for (const t of LB.all ? trips : trips.slice(0, 8)) {
-    rows.push(`<button class="row" onclick="openTrip('${esc(t.id)}')"><div class="txt"><b>${esc(lbRoute(t))}</b>`
-      + `<small>${lbDay(t.t0)} · ${(t.nm || 0).toFixed(1)} nm · ${lbDur(t.t1 - t.t0)}${t.max_tws ? ` · wind to ${Math.round(t.max_tws)} kn` : ''}</small></div><span class="chev">›</span></button>`);
+  const s = lbStats(all), first = lbDate(all[all.length - 1].d0);
+  rows.push(`<div class="lbc-sum"><div><b>${lbNm(s.nm)}</b><small>nm sailed</small></div><div><b>${s.days.size}</b><small>days at sea</small></div><div><b>${s.n}</b><small>voyage${s.n > 1 ? 's' : ''}</small></div></div>`);
+  for (const e of all.filter(e => !e.open).slice(0, 3)) {
+    rows.push(`<button class="row" onclick="openTrip('${esc(e.id)}')"><div class="txt"><b>${esc(e.name)}</b>`
+      + `<small>${lbDates(e, false)} · ${lbNm(e.nm)} nm${e.s ? ' · ' + lbDur(e.s) : ''}${e.boat !== LB_HM ? ' · ' + esc(e.boat || 'no boat recorded') : ''}</small></div><span class="chev">›</span></button>`);
   }
-  if (trips.length > 8) rows.push(`<button class="row" onclick="LB.all=!LB.all;paintLog()"><div class="txt"><b style="color:var(--accent)">${LB.all ? 'Show fewer' : `Show all ${trips.length} trips`}</b></div></button>`);
+  rows.push(`<button class="row lbc-open" onclick="openLogbook()"><div class="ico">📓</div><div class="txt"><b>Open the logbook</b><small>All ${s.n} since ${LB_MON[first.getMonth()]} ${first.getFullYear()} · search, filter, map, résumé</small></div><span class="chev">›</span></button>`);
   el.innerHTML = rows.join('');
 }
-async function openTrip(id) {
+
+// ── the logbook page ──
+function openLogbook() {
+  if (!$('lbTop')) $('lbBody').innerHTML = '<div id="lbTop"></div><div id="lbList"></div><div id="lbFoot"></div>';
+  $('logPage').classList.add('open');
+  lbRepaint(); lbLoad();
+}
+function closeLogbook() {
+  $('logPage').classList.remove('open');
+  if (LB.omap) { LB.omap.remove(); LB.omap = null; }
+  if ($('lbList')) $('lbList').innerHTML = '';
+}
+function lbSet(k, v) {
+  LB.f[k] = v;
+  if (k === 'y' && LB.f.m && LB.f.m.slice(0, 4) !== v) LB.f.m = '';
+  LB.more = 60; lbRepaint();
+}
+function lbSearch(v) {
+  LB.f.q = v; $('lbQx').hidden = !v; LB.more = 60;
+  clearTimeout(LB.qT); LB.qT = setTimeout(lbRepaint, 150);
+}
+function lbClear() { LB.f = Object.assign({}, LBF0, { sort: LB.f.sort }); $('lbQ').value = ''; $('lbQx').hidden = true; LB.more = 60; lbRepaint(); }
+function lbMonth(k) { if (k.length === 4) lbSet('y', LB.f.y === k ? '' : k); else lbSet('m', LB.f.m === k ? '' : k); }
+function lbSetView(v) { LB.view = v; if (v !== 'map' && LB.omap) { LB.omap.remove(); LB.omap = null; } lbRepaint(); }
+function lbRepaint() {
+  if (!$('logPage').classList.contains('open') || !$('lbTop')) return;
+  paintLogChips();
+  if (!LB.at) { $('lbTop').innerHTML = '<p class="note">Loading the logbook…</p>'; return; }
+  const f = LB.f, base = lbFiltered(true), list = lbSorted(f.m ? base.filter(e => e.ym === f.m) : base);
+  const s = lbStats(list), V = LB.view;
+  $('lbTop').innerHTML = lbTiles(s) + `<div class="card lbx-chart">${lbChart(base)}</div>`
+    + `<div class="seg lbx-views">${[['list', 'List'], ['map', 'Map'], ['res', 'Résumé']].map(v => `<button class="${V === v[0] ? 'on' : ''}" onclick="lbSetView('${v[0]}')">${v[1]}</button>`).join('')}</div>`;
+  if (V === 'map') {
+    if (!$('lbMapBox')) $('lbList').innerHTML = '<div class="lbx-map" id="lbMapBox"></div><p class="note" style="margin:8px 4px 0;">Solid lines are the boat’s own tracks. Dashed lines only join the start and the finish: SailTies’ tracks aren’t in its export, so those places are put where their names are. Tap a line for the voyage.</p>';
+    lbMapView(list);
+  } else $('lbList').innerHTML = V === 'res' ? lbResume(list, s) : lbListHtml(list);
+  const hid = lbEntries().filter(e => e.hide).length, lastSt = LB.st && (LB.st.voyages || [])[0];
+  $('lbFoot').innerHTML = `<div class="btn-row" style="margin-top:14px">${list.length ? `<button class="btn" onclick="lbCsv()">Export ${list.length === lbEntries().length ? 'all' : 'these'} ${list.length} (CSV)</button>` : ''}`
+    + `${hid ? `<button class="btn" onclick="lbSet('hidden',!LB.f.hidden)">${LB.f.hidden ? 'Leave out' : 'Show'} ${hid} hidden</button>` : ''}</div>`
+    + `<p class="note" style="margin:10px 4px 0;">Harvest Moon logs her own trips. ${lastSt ? `Voyages up to ${lbDates(lbRec(lastSt, 'sailties'))} were brought in from SailTies.` : 'The voyages from SailTies haven’t loaded yet.'} Sailing another boat? Add it with ＋ Add.</p>`;
+}
+const LB_CV = '<svg class="cv" viewBox="0 0 10 10"><path d="M1.5 3.5L5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function paintLogChips() {
+  const f = LB.f, E = lbEntries().filter(e => f.hidden || !e.hide), n = fn => E.filter(fn).length;
+  const opt = (v, t, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
+  const sel = (key, label, on, opts, aria) => `<label class="fchip${on ? ' on' : ''}"><span>${esc(label)}</span>${LB_CV}<select aria-label="${aria}" onchange="lbSet('${key}',this.value)">${opts}</select></label>`;
+  const tog = (key, label) => `<button class="fchip${f[key] ? ' on' : ''}" onclick="lbSet('${key}',!LB.f.${key})" aria-pressed="${!!f[key]}">${label}</button>`;
+  const SORT = { new: 'Newest first', old: 'Oldest first', far: 'Longest distance', long: 'Longest time' };
+  const years = [...new Set(E.map(e => e.year))].sort().reverse();
+  const boats = LB.boats.filter(b => E.some(e => e.boat === b)), noBoat = n(e => !e.boat);
+  const ctry = {}; for (const e of E) for (const c of new Set([e.c0, e.c1])) if (c) { const C = ctry[c] || (ctry[c] = { n: 0, a: {} }); C.n++; }
+  for (const e of E) for (const a of new Set([e.area, e.area1])) { const c = LB_AREA_C[a]; if (a && c && a !== c && ctry[c]) ctry[c].a[a] = (ctry[c].a[a] || 0) + 1; }
+  let areaOpts = opt('', 'All waters', f.area);
+  for (const c of Object.keys(ctry).sort((x, y) => ctry[y].n - ctry[x].n)) {
+    areaOpts += `<optgroup label="${esc(c)}">${opt('c:' + c, `All of ${c} (${ctry[c].n})`, f.area)}`
+      + Object.keys(ctry[c].a).sort().map(a => opt('a:' + a, `${a} (${ctry[c].a[a]})`, f.area)).join('') + '</optgroup>';
+  }
+  const srcs = Object.keys(LB_SRC).filter(k => E.some(e => e.src === k));
+  const nOn = ['q', 'y', 'm', 'boat', 'area', 'role', 'src', 'pass', 'night'].filter(k => f[k]).length;
+  const chips = [
+    nOn ? `<button class="fchip clear on" onclick="lbClear()">✕ Clear ${nOn} filter${nOn > 1 ? 's' : ''}</button>` : '',
+    sel('sort', '⇅ ' + SORT[f.sort], false, Object.keys(SORT).map(k => opt(k, SORT[k], f.sort)).join(''), 'Sort'),
+    sel('y', f.y || 'All years', !!f.y, opt('', 'All years', f.y) + years.map(y => opt(y, `${y} (${n(e => e.year === y)})`, f.y)).join(''), 'Year'),
+    f.m ? `<button class="fchip on" onclick="lbSet('m','')" aria-label="Show every month">${esc(lbMonthName(f.m))} ✕</button>` : '',
+    sel('boat', f.boat ? (f.boat === '-' ? 'No boat recorded' : f.boat) : 'All boats', !!f.boat,
+      opt('', 'All boats', f.boat) + boats.map(b => opt(b, `${b} (${n(e => e.boat === b)})`, f.boat)).join('') + (noBoat ? opt('-', `No boat recorded (${noBoat})`, f.boat) : ''), 'Boat'),
+    sel('area', f.area ? f.area.slice(2) : 'All waters', !!f.area, areaOpts, 'Waters'),
+    sel('role', f.role || 'Skipper or crew', !!f.role, opt('', 'Skipper or crew', f.role) + ['Skipper', 'Crew'].map(r => opt(r, `${r} (${n(e => e.role === r)})`, f.role)).join(''), 'Role'),
+    tog('pass', 'Passages 60+ nm'), tog('night', 'Overnight'),
+    srcs.length > 1 ? sel('src', f.src ? LB_SRC[f.src] : 'Any source', !!f.src, opt('', 'Any source', f.src) + srcs.map(k => opt(k, `${LB_SRC[k]} (${n(e => e.src === k)})`, f.src)).join(''), 'Source') : ''
+  ];
+  $('lbChips').innerHTML = chips.join('');
+}
+function lbTiles(s) {
+  const pct = v => s.nm ? `${Math.round(100 * v / s.nm)}<i> %</i>` : '–';
+  const cells = [['Distance', `${lbNm(s.nm)} <i>nm</i>`], ['Voyages', s.n], ['Days at sea', s.days.size],
+    ['Under way', s.sec ? lbDur(s.sec) : '–'], ['At night', `${Math.round(s.night)} <i>h</i>`], ['As skipper', pct(s.skip)]];
+  return `<div class="lb-stats lbx-tiles">${cells.map(c => `<div><small>${c[0]}</small><b>${c[1]}</b></div>`).join('')}</div>`;
+}
+// Nautical miles by month (by year past three years), one column per month split by boat.
+// Tap a column to see that month only.
+function lbChart(list) {
+  if (!list.length) return '<p class="note" style="padding:4px">No voyages match.</p>';
+  let a = list[0].ym, b = a;
+  for (const e of list) { if (e.ym < a) a = e.ym; if (e.ym > b) b = e.ym; }
+  let [ya, ma] = a.split('-').map(Number); const [yb, mb] = b.split('-').map(Number);
+  let nMon = (yb - ya) * 12 + mb - ma + 1;
+  if (nMon < 6) { const k = yb * 12 + mb - 6; ya = Math.floor(k / 12); ma = k % 12 + 1; nMon = 6; }
+  const byYear = nMon > 36, keys = [];
+  if (byYear) for (let y = +a.slice(0, 4); y <= yb; y++) keys.push(String(y));
+  else for (let k = 0; k < nMon; k++) { const y = ya + Math.floor((ma - 1 + k) / 12), m = (ma - 1 + k) % 12 + 1; keys.push(`${y}-${String(m).padStart(2, '0')}`); }
+  const order = [...LB.boats, ''], agg = {};
+  for (const k of keys) agg[k] = { t: 0, n: 0, by: {} };
+  for (const e of list) { const G = agg[byYear ? e.year : e.ym]; if (!G) continue; G.t += e.nm; G.n++; G.by[e.boat] = (G.by[e.boat] || 0) + e.nm; }
+  const max = Math.max(1, ...keys.map(k => agg[k].t));
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000].find(s => max / s <= 4) || 10000;
+  const top = Math.ceil(max / step) * step;
+  const W = 340, H = 134, L0 = 30, R0 = 4, T0 = 14, B0 = 24, pw = W - L0 - R0, ph = H - T0 - B0, base = T0 + ph;
+  const slot = pw / keys.length, bw = Math.min(24, Math.max(3, slot * .64)), Y = v => base - v / top * ph;
+  let g = '';
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    const yy = Y(v).toFixed(1);
+    g += `<line x1="${L0}" x2="${W - R0}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/><text x="${L0 - 5}" y="${(+yy + 3).toFixed(1)}" text-anchor="end">${v.toLocaleString()}</text>`;
+  }
+  const maxK = keys.reduce((p, k) => agg[k].t > agg[p].t ? k : p, keys[0]), sel = byYear ? LB.f.y : LB.f.m;
+  const every = slot < 8 ? 3 : 1;
+  keys.forEach((k, i) => {
+    const G = agg[k], x = L0 + slot * i + (slot - bw) / 2, cx = (x + bw / 2).toFixed(1), name = byYear ? k : lbMonthName(k);
+    const parts = order.filter(o => G.by[o] > 0);
+    let segs = '', cum = 0;
+    parts.forEach((o, j) => {
+      const h = G.by[o] / top * ph, yTop = base - cum - h, yBot = base - cum - (j ? 2 : 0);
+      cum += h;
+      if (yBot - yTop < .6) return;
+      const fill = `style="fill:${lbBoatVar(o)}"`;
+      if (j < parts.length - 1) { segs += `<rect class="seg" x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${bw.toFixed(1)}" height="${(yBot - yTop).toFixed(1)}" ${fill}/>`; return; }
+      const r = Math.min(4, bw / 2, yBot - yTop), X = x.toFixed(1), X2 = (x + bw).toFixed(1);
+      segs += `<path class="seg" ${fill} d="M${X} ${yBot.toFixed(1)}V${(yTop + r).toFixed(1)}Q${X} ${yTop.toFixed(1)} ${(x + r).toFixed(1)} ${yTop.toFixed(1)}H${(x + bw - r).toFixed(1)}Q${X2} ${yTop.toFixed(1)} ${X2} ${(yTop + r).toFixed(1)}V${yBot.toFixed(1)}Z"/>`;
+    });
+    const lab = G.t > 0 && (k === sel || (!sel && k === maxK)) ? `<text class="tot" x="${cx}" y="${(base - cum - 4).toFixed(1)}" text-anchor="middle">${lbNm(G.t)}</text>` : '';
+    let xl = '';
+    if (byYear) xl = `<text x="${cx}" y="${H - 11}" text-anchor="middle">${k}</text>`;
+    else {
+      const m = +k.slice(5);
+      if (i % every === 0 || m === 1) xl = `<text x="${cx}" y="${H - 12}" text-anchor="middle">${'JFMAMJJASOND'[m - 1]}</text>`;
+      if (m === 1 || i === 0) xl += `<text x="${(L0 + slot * i + 1).toFixed(1)}" y="${H - 1}">${k.slice(0, 4)}</text>`;
+    }
+    const tip = `${name}: ${lbNm(G.t)} nm in ${G.n} voyage${G.n === 1 ? '' : 's'}` + (parts.length > 1 ? ' (' + parts.map(o => `${o || 'no boat'} ${lbNm(G.by[o])}`).join(', ') + ')' : '');
+    g += `<g class="lbx-col${sel && k !== sel ? ' dim' : ''}" tabindex="0" role="button" aria-label="${esc(tip)}" onclick="lbMonth('${k}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();lbMonth('${k}')}">`
+      + `<title>${esc(tip)}</title><rect class="hit" x="${(L0 + slot * i).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" rx="4"/>${segs}${lab}${xl}</g>`;
+  });
+  const present = order.filter(o => list.some(e => e.boat === o));
+  const legend = present.length > 1 ? `<div class="lbx-leg">${present.map(o => `<span><i style="background:${lbBoatVar(o)}"></i>${esc(o || 'No boat recorded')}</span>`).join('')}</div>` : '';
+  return `<div class="lbx-leg" style="padding:0 2px 4px;justify-content:space-between"><b style="color:var(--ink);font-size:13px">Nautical miles by ${byYear ? 'year' : 'month'}</b><span>${sel ? 'tap again for all' : 'tap one to see it'}</span></div>`
+    + `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Nautical miles by ${byYear ? 'year' : 'month'}">${g}</svg>${legend}`;
+}
+function lbRow(e, dated) {
+  const a = lbDate(e.d0), b = lbDate(e.d1), multi = e.d1 !== e.d0;
+  const big = multi ? `${a.getDate()}–${b.getDate()}` : a.getDate();
+  const small = !dated ? `${LB_MON[a.getMonth()]} ’${String(a.getFullYear()).slice(2)}`
+    : multi ? (a.getMonth() === b.getMonth() ? LB_MON[a.getMonth()] : `${LB_MON[a.getMonth()]}–${LB_MON[b.getMonth()]}`)
+    : a.toLocaleDateString('en-US', { weekday: 'short' });
+  const tags = [];
+  if (e.open) tags.push('<em class="live">Under way</em>');
+  if (e.pass) tags.push('<em class="pass">Passage</em>');
+  if (e.night >= 1) tags.push(`<em>☾ ${Math.round(e.night)} h night</em>`);
+  if (e.role === 'Crew') tags.push('<em class="crew">Crew</em>');
+  if (e.hide) tags.push('<em>Hidden</em>');
+  const meta = [e.boat ? `<i class="bdot" style="background:${lbBoatVar(e.boat)}"></i>${esc(e.boat)}` : 'No boat recorded',
+                e.s ? lbDur(e.s) : '', e.crew ? 'with ' + esc(e.crew) : '', e.src === 'sailties' ? 'SailTies' : e.src === 'manual' ? 'by hand' : ''].filter(Boolean).join(' · ');
+  return `<button class="lbr${e.hide ? ' hid' : ''}" onclick="openTrip('${esc(e.id)}','log')">`
+    + `<span class="lbr-d" style="--bc:${lbBoatVar(e.boat)}"><b${multi ? ' class="r"' : ''}>${big}</b><small>${small}</small></span>`
+    + `<span class="lbr-m"><b>${esc(e.name)}</b>${e.title ? `<small class="rt">${esc(e.route)}</small>` : ''}<small>${meta}</small>`
+    + `${tags.length ? `<span class="lbr-t">${tags.join('')}</span>` : ''}</span>`
+    + `<span class="lbr-n"><b>${lbNm(e.nm)}</b><small>nm</small></span></button>`;
+}
+function lbListHtml(list) {
+  if (!list.length) return `<div class="list"><div class="lbx-empty"><b>No voyages match</b>Try fewer filters${LB.f.q ? ' or another search' : ''}.</div></div>`;
+  const dated = LB.f.sort === 'new' || LB.f.sort === 'old', shown = list.slice(0, LB.more), grp = {};
+  if (dated) for (const e of list) { const G = grp[e.ym] || (grp[e.ym] = { n: 0, nm: 0 }); G.n++; G.nm += e.nm; }
+  let html = '', cur = null, head = '', buf = [];
+  const flush = () => { if (buf.length) html += `<section class="lbx-grp">${head}<div class="list lbx-list">${buf.join('')}</div></section>`; buf = []; };
+  for (const e of shown) {
+    if (dated && e.ym !== cur) {
+      flush(); cur = e.ym; const G = grp[cur];
+      head = `<div class="lbx-mh"><b>${lbMonthName(cur)}</b><span>${G.n} voyage${G.n > 1 ? 's' : ''} · ${lbNm(G.nm)} nm</span></div>`;
+    }
+    buf.push(lbRow(e, dated));
+  }
+  if (!dated) head = '<div style="height:4px"></div>';
+  flush();
+  const left = list.length - shown.length;
+  if (left > 0) html += `<button class="btn block" style="margin-top:12px" onclick="LB.more+=100;lbRepaint()">Show ${Math.min(100, left)} more (${left} left)</button>`;
+  return html;
+}
+// Every voyage on one chart: the boat's own as her tracks (loaded as needed),
+// the rest as a dashed line from start to finish.
+function lbMapView(list) {
+  const box = $('lbMapBox'); if (!box || typeof L === 'undefined') return;
+  if (!LB.omap || LB.omap.getContainer() !== box) {
+    if (LB.omap) LB.omap.remove();
+    const m = L.map(box, { zoomControl: false, attributionControl: false });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'base-tiles' }).addTo(m);
+    LB.omap = m; LB.olay = L.layerGroup().addTo(m); LB.ofit = '';
+    setTimeout(() => { if (LB.omap === m) m.invalidateSize(); }, 300);
+  }
+  const m = LB.omap, g = LB.olay, ring = lbCss('var(--surface)'), pts = [], want = [];
+  g.clearLayers();
+  for (const e of list.slice().reverse()) {                // oldest first, so the newest is drawn on top
+    if (!e.a || e.a[0] == null) continue;
+    const col = lbCss(lbBoatVar(e.boat)), tr = e.src === 'auto' ? LB.tracks[e.id] : null;
+    if (e.src === 'auto' && !(e.id in LB.tracks)) want.push(e.id);
+    const ll = tr && tr.length > 1 ? tr.filter(p => p[1] != null).map(p => [p[1], p[2]]) : !e.round && e.b ? [e.a, e.b] : null;
+    const pop = ev => lbPop(ev.latlng, e);
+    if (ll) {
+      L.polyline(ll, { color: col, weight: 3, opacity: .9, dashArray: tr ? null : '5 7', lineCap: 'round', interactive: false }).addTo(g);
+      L.polyline(ll, { color: col, weight: 20, opacity: 0 }).on('click', pop).addTo(g);    // wide and invisible: easy to tap
+      pts.push(...ll);
+    } else pts.push(e.a);
+    for (const p of ll ? [ll[0], ll[ll.length - 1]] : [e.a])
+      L.circleMarker(p, { radius: 4.5, color: ring, weight: 2, fillColor: col, fillOpacity: 1 }).on('click', pop).addTo(g);
+  }
+  const key = list.map(e => e.id).join(',');
+  if (key !== LB.ofit) {
+    LB.ofit = key;
+    if (pts.length) m.fitBounds(L.latLngBounds(pts).pad(.08), { maxZoom: 12 }); else m.setView([33, -72], 4);
+  }
+  if (want.length) {                                         // her own tracks, 20 at a time
+    const ids = want.slice(0, 20);
+    ids.forEach(id => { LB.tracks[id] = null; });
+    Promise.all(ids.map(id => lbFetch(`logtrack/${VESSEL}-${id}`).then(t => { LB.tracks[id] = (t && t.track) || []; })))
+      .then(() => { if (LB.view === 'map' && LB.omap === m) lbMapView(lbSorted(lbFiltered())); });
+  }
+}
+function lbPop(ll, e) {
+  if (!LB.omap) return;
+  L.popup({ closeButton: false, offset: [0, -4] }).setLatLng(ll).setContent(`<div class="lbx-pop"><b>${esc(e.name)}</b>`
+    + `<span>${lbDates(e)} · ${lbNm(e.nm)} nm${e.boat ? ' · ' + esc(e.boat) : ''}</span><button onclick="openTrip('${esc(e.id)}','log')">Open the voyage ›</button></div>`).openOn(LB.omap);
+}
+// The résumé: SailTies' summary, worked out from whatever the filters leave.
+function lbResume(list, s) {
+  if (!list.length) return `<div class="list"><div class="lbx-empty"><b>No voyages match</b>Try fewer filters.</div></div>`;
+  const pct = v => s.nm ? Math.round(100 * v / s.nm) + ' %' : '–';
+  const longest = list.reduce((p, e) => e.nm > p.nm ? e : p, list[0]), longT = list.reduce((p, e) => e.s > p.s ? e : p, list[0]);
+  const months = {}; for (const e of list) months[e.ym] = (months[e.ym] || 0) + e.nm;
+  const bestM = Object.keys(months).reduce((p, k) => months[k] > months[p] ? k : p, Object.keys(months)[0]);
+  const kv = (k, v, sub) => `<div class="row"><div class="txt"><b style="font-weight:500">${k}</b>${sub ? `<small>${sub}</small>` : ''}</div><span class="val">${v}</span></div>`;
+  let h = '<div class="lbx-res"><div class="section-title">Experience</div><div class="list">'
+    + kv('Years logged', s.y0 === s.y1 ? s.y0 : `${s.y0} to ${s.y1}`)
+    + kv('Distance', `${lbNm(s.nm)} nm`, `${lbNm(s.tidal)} nm in tidal waters (${pct(s.tidal)})`)
+    + kv('Days at sea', s.days.size) + kv('Time under way', s.sec ? lbDur(s.sec) : '–') + kv('Night hours', Math.round(s.night))
+    + kv('As skipper', pct(s.skip), `${lbNm(s.skip)} nm skipper · ${lbNm(s.nm - s.skip)} nm crew`)
+    + kv('Longest voyage', `${lbNm(longest.nm)} nm`, esc(`${longest.name}, ${lbDates(longest)}`))
+    + (longT.s ? kv('Longest at sea', lbDur(longT.s), esc(`${longT.name}, ${lbDates(longT)}`)) : '')
+    + kv('Busiest month', `${lbNm(months[bestM])} nm`, lbMonthName(bestM)) + '</div>';
+  h += '<div class="section-title">Boats</div><div class="list">';
+  for (const [b, B] of Object.entries(s.boats).sort((x, y) => y[1].nm - x[1].nm)) {
+    const info = lbBoatInfo(b), col = lbBoatVar(b);
+    h += `<button class="row" onclick="lbSet('boat',${esc(JSON.stringify(b || '-'))});lbSetView('list')"><div class="txt"><b><i class="bdot" style="background:${col}"></i>${esc(b || 'No boat recorded')}</b>`
+      + `<small>${info ? `${esc(info.make)} ${esc(info.model)} · ${info.loa_ft} ft (${info.loa_m} m) · ` : ''}${B.n} voyage${B.n > 1 ? 's' : ''}</small>`
+      + `<div class="lbx-share"><i style="width:${Math.max(1, 100 * B.nm / s.nm).toFixed(1)}%;background:${col}"></i></div></div><span class="val">${lbNm(B.nm)} nm</span></button>`;
+  }
+  h += '</div><div class="section-title">Where <span style="text-transform:none;letter-spacing:0">(voyages)</span></div><div class="list">';
+  for (const [c, C] of Object.entries(s.ctry).sort((x, y) => y[1].n - x[1].n)) {
+    const areas = Object.entries(s.areas).filter(([a, A]) => A.c === c && a !== c).sort((x, y) => y[1].n - x[1].n);
+    h += `<button class="row" onclick="lbSet('area',${esc(JSON.stringify('c:' + c))});lbSetView('list')"><div class="txt"><b>${esc(c)}</b>${areas.length ? `<small>${areas.map(([a, A]) => `${esc(a)} ${A.n}`).join(' · ')}</small>` : ''}</div><span class="val">${C.n} voyage${C.n > 1 ? 's' : ''}</span></button>`;
+  }
+  return h + '</div>' + lbQual(list) + '</div>';
+}
+// SailTies' qualifying passages: the five longest of 60 nm or more in the last
+// ten years, in a boat 7 to 24 m long; skipper on at least two, two overnight.
+function lbQual(list) {
+  const since = Date.now() / 1000 - 10 * 365.25 * 86400;
+  const top = list.filter(e => e.nm >= 60 && e.t0 >= since && (lbBoatInfo(e.boat) || {}).loa_m >= 7 && (lbBoatInfo(e.boat) || {}).loa_m <= 24)
+    .sort((x, y) => y.nm - x.nm).slice(0, 5);
+  const sk = top.filter(e => e.role === 'Skipper').length, on = top.filter(e => e.overnight).length;
+  const ck = (ok, t) => `<span class="${ok ? 'lbx-ok' : 'lbx-no'}">${ok ? '✓' : '–'}</span> ${t}`;
+  let h = `<div class="section-title">Qualifying passages (${top.length} / 5)</div><div class="list">`;
+  if (!top.length) h += '<div class="row"><div class="txt"><small>None in this selection.</small></div></div>';
+  for (const e of top) h += `<button class="row" onclick="openTrip('${esc(e.id)}','log')"><div class="txt"><b>${esc(e.name)}</b><small>${lbDates(e)} · ${lbDur(e.s)}${e.night ? ` (${Math.round(e.night)} h night)` : ''} · ${esc(e.role)}</small></div><span class="val">${lbNm(e.nm)} nm</span></button>`;
+  return h + `</div><p class="note" style="margin:8px 4px 0;">${ck(top.length === 5, 'Five passages of 60 nm or more, within ten years, in a boat 7–24 m long')}<br>`
+    + `${ck(sk >= 2, `Skipper on at least two (${sk})`)}<br>${ck(on >= 2, `At least two overnight (${on})`)}</p>`;
+}
+async function lbShare(file, title) {
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title }); return; } }
+  catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function lbCsv() {
+  const list = lbSorted(lbFiltered());
+  const q = v => { let s = String(v ?? ''); if (/^[=+@]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const rows = [['Started', 'Finished', 'Name', 'From', 'To', 'Countries', 'Waters', 'Distance (nm)', 'Time under way (h)', 'Night (h)',
+                 'Boat', 'Role', 'Crew', 'Signed off by (SailTies)', 'Tidal', 'Source', 'Notes']];
+  for (const e of list) rows.push([e.d0, e.d1, e.title, e.from, e.round ? e.from : e.to, [...new Set([e.c0, e.c1].filter(Boolean))].join(' / '),
+    [...new Set([e.area, e.area1].filter(Boolean))].join(' / '), e.nm, (e.s / 3600).toFixed(1), e.night, e.boat, e.role, e.crew, e.sig,
+    e.tidal ? 'yes' : 'no', LB_SRC[e.src], e.notes]);
+  const csv = '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+  lbShare(new File([csv], `harvest-moon-logbook-${lbYmd(Date.now() / 1000)}.csv`, { type: 'text/csv' }), 'Harvest Moon logbook');
+}
+
+// ── one voyage ──
+async function openTrip(id, from) {
   LB.tr = null; LB.trId = id;
-  const D = LB.d || {}, s = (D.trips || []).find(t => t.id === id) || (D.current && D.current.id === id ? D.current : null);
-  $('tpTitle').textContent = s ? lbDay(s.t0) : 'Trip';
-  $('tpBody').innerHTML = '<p class="note">Loading the track…</p>';
+  $('tpBack').textContent = from === 'log' ? 'Logbook' : 'Boat';
+  const e = lbEntries().find(x => x.id === id);
+  $('tpTitle').textContent = e ? lbDates(e, false) : 'Trip';
+  $('tpGpx').style.display = e && e.src === 'auto' ? '' : 'none';
   $('tripPage').classList.add('open');
+  if (!e || e.src !== 'auto') { LB.tr = e ? { src: e.src } : null; paintTrip(); return; }
+  $('tpBody').innerHTML = '<p class="note">Loading the track…</p>';
   const t = await lbFetch(`logtrack/${VESSEL}-${id}`);
   if (LB.trId !== id) return;
-  LB.tr = t || (s ? Object.assign({ track: [] }, s) : null);
+  if (t && t.track) LB.tracks[id] = t.track;
+  LB.tr = Object.assign({ src: 'auto' }, t || Object.assign({ track: [] }, e.sum));
   paintTrip();
 }
 function closeTrip() { $('tripPage').classList.remove('open'); LB.trId = null; if (LB.map) { LB.map.remove(); LB.map = null; } }
 const LB_WHY = { stopped: 'It ended when she had stayed in one spot for half an hour.', anchored: 'It ended when Anchored was pressed on the cabin display.',
                  'the Vesper went quiet': 'It ended when the Vesper had been quiet for two hours.' };
+function lbDetails(e) {
+  const info = lbBoatInfo(e.boat), rows = [];
+  const kv = (k, v) => `<div class="row"><div class="txt"><b style="font-weight:500">${k}</b></div><span class="val">${v}</span></div>`;
+  rows.push(kv('Boat', e.boat ? `<i class="bdot" style="background:${lbBoatVar(e.boat)}"></i>${esc(e.boat)}${info ? `<br><small style="color:var(--muted)">${esc(info.make)} ${esc(info.model)} · ${info.loa_ft} ft</small>` : ''}` : 'Not recorded'));
+  rows.push(kv('Role', esc(e.role)));
+  if (e.src === 'auto') rows.push(kv('At night', `${Math.round(e.night * 10) / 10} h`));
+  if (e.crew) rows.push(kv('Crew', esc(e.crew)));
+  if (e.sig) rows.push(kv('Signed off by', esc(e.sig)));
+  const w = [...new Set([e.area, e.area1].filter(Boolean))].join(' → ') || [...new Set([e.c0, e.c1].filter(Boolean))].join(' → ') || '—';
+  rows.push(kv('Waters', `${esc(w)}<br><small style="color:var(--muted)">${e.tidal ? 'tidal' : 'non-tidal'}</small>`));
+  if (e.notes) rows.push(`<div class="row"><div class="txt"><b style="font-weight:500">Notes</b><small style="color:var(--ink);margin-top:3px">${esc(e.notes).replace(/\n/g, '<br>')}</small></div></div>`);
+  return `<div class="list lb-det">${rows.join('')}</div>`;
+}
 function paintTrip() {
-  const t = LB.tr, el = $('tpBody');
+  const el = $('tpBody'), e = lbEntries().find(x => x.id === LB.trId);
+  if (!e) { el.innerHTML = '<p class="note">This trip could not be loaded.</p>'; return; }
+  $('tpTitle').textContent = lbDates(e, false);
+  if (e.src !== 'auto') { paintVoyage(e); return; }
+  const t = LB.tr;
   if (!t) { el.innerHTML = '<p class="note">This trip could not be loaded.</p>'; return; }
   const kn = v => v ? `${v.toFixed(1)} <i>kn</i>` : '–', wk = v => v ? `${Math.round(v)} <i>kn</i>` : '–';
   const cells = [['Distance', `${(t.nm || 0).toFixed(1)} <i>nm</i>`], ['Time', lbDur(t.t1 - t.t0)], ['Average', kn(t.avg_sog)],
     ['Sailing', lbDur(t.sail_s || 0)], ['Motoring', lbDur(t.motor_s || 0)], ['Top speed', kn(t.max_sog)],
     ['Wind', t.avg_tws != null ? `${Math.round(t.avg_tws)} <i>kn${t.twd != null ? ' ' + compass(t.twd) : ''}</i>` : '–'], ['Top wind', wk(t.max_tws)], ['Gust', wk(t.gust)]];
   const tr = t.track || [], thinned = t.pts > tr.length;
-  el.innerHTML = `<div class="lb-head"><b>${esc(lbRoute(t))}</b><small>${lbDay(t.t0)}, ${lbTime(t.t0)} – ${t.open ? 'under way' : (lbDay(t.t1) !== lbDay(t.t0) ? lbDay(t.t1) + ', ' : '') + lbTime(t.t1)}${t.max_heel ? ` · heeled to ${t.max_heel}°` : ''}</small></div>
+  el.innerHTML = `<div class="lb-head"><b>${esc(e.name)}</b><small>${e.title ? esc(e.route) + '<br>' : ''}${lbDay(t.t0)}, ${lbTime(t.t0)} – ${t.open ? 'under way' : (lbDay(t.t1) !== lbDay(t.t0) ? lbDay(t.t1) + ', ' : '') + lbTime(t.t1)}${t.max_heel ? ` · heeled to ${t.max_heel}°` : ''}</small></div>
     <div class="lb-map" id="tpMap"></div>
     <div class="lb-key"><span><i style="background:#2f7de1"></i>Sailing</span><span><i style="background:#f2a43a"></i>Motoring</span><span><i style="background:#8a94a0"></i>Not set</span></div>
     <div class="lb-stats">${cells.map(c => `<div><small>${c[0]}</small><b>${c[1]}</b></div>`).join('')}</div>
     <div class="section-title">Speed and wind</div>
     <div class="card pad">${lbGraph(tr)}</div>
-    <p class="note" style="margin:8px 4px 0;">Top speed is the best 30-second average over the ground, top wind the best 1-minute average of true wind, gust the best 5 seconds. ${esc(LB_WHY[t.why] || '')}${thinned ? ` The track here is thinned to ${tr.length} of ${t.pts} points; the full one stays on the Pi (~/logbook).` : ''}</p>`;
+    <div class="section-title">Details</div>${lbDetails(e)}
+    <p class="note" style="margin:8px 4px 0;">Top speed is the best 30-second average over the ground, top wind the best 1-minute average of true wind, gust the best 5 seconds. Night is the time under way with the sun below the horizon. ${esc(LB_WHY[t.why] || '')}${thinned ? ` The track here is thinned to ${tr.length} of ${t.pts} points; the full one stays on the Pi (~/logbook).` : ''}</p>`;
   setTimeout(() => lbMap(t), 30);
+}
+// A voyage from SailTies or added by hand: SailTies' own figures, no track.
+function paintVoyage(e) {
+  const avg = e.s ? e.nm / (e.s / 3600) : 0, days = new Set(); lbDaysOf(e, days);
+  const cells = [['Distance', `${lbNm(e.nm)} <i>nm</i>`], ['Time', e.s ? lbDur(e.s) : '–'], ['Average', avg ? `${avg.toFixed(1)} <i>kn</i>` : '–'],
+    ['At night', `${Math.round(e.night * 10) / 10} <i>h</i>`], ['Days', days.size], ['Role', esc(e.role)]];
+  const why = e.src === 'sailties'
+    ? 'Imported from SailTies (resume export, 4 Dec 2026): distance, time and night hours are SailTies’ figures. Its track isn’t in the export, so the map only joins the start and the finish, put where their names are.'
+    : 'Added by hand.';
+  $('tpBody').innerHTML = `<div class="lb-head"><b>${esc(e.name)}</b><small>${e.title ? esc(e.route) + '<br>' : ''}${lbDates(e)}</small></div>
+    ${e.a ? '<div class="lb-map" id="tpMap"></div>' : ''}
+    <div class="lb-stats">${cells.map(c => `<div><small>${c[0]}</small><b>${c[1]}</b></div>`).join('')}</div>
+    <div class="section-title">Details</div>${lbDetails(e)}
+    <p class="note" style="margin:8px 4px 0;">${why}${e.hide ? ' Hidden: it’s left out of the logbook’s list and totals.' : ''}</p>`;
+  if (e.a) setTimeout(() => lbMap({ track: [], a: e.a, b: e.round ? null : e.b }), 30);
 }
 function lbMap(t) {
   const box = $('tpMap'); if (!box || typeof L === 'undefined') return;
@@ -5439,7 +6043,11 @@ function lbMap(t) {
     const e = tr[tr.length - 1];
     dot([tr[0][1], tr[0][2]], '#2c8a5c'); dot([e[1], e[2]], t.open ? '#1f6f9a' : '#c6372c');
     m.fitBounds(L.latLngBounds(tr.map(p => [p[1], p[2]])).pad(.12), { maxZoom: 15 });
-  } else if (t.a) m.setView(t.a, 12);
+  } else if (t.a && t.b && (t.b[0] !== t.a[0] || t.b[1] !== t.a[1])) {      // start and finish only
+    L.polyline([t.a, t.b], { color: '#2f7de1', weight: 3, opacity: .9, dashArray: '5 7' }).addTo(m);
+    dot(t.a, '#2c8a5c'); dot(t.b, '#c6372c');
+    m.fitBounds(L.latLngBounds([t.a, t.b]).pad(.3), { maxZoom: 13 });
+  } else if (t.a) { dot(t.a, '#2c8a5c'); m.setView(t.a, 12); }
   LB.map = m;
   setTimeout(() => { if (LB.map === m) m.invalidateSize(); }, 300);
 }
@@ -5479,18 +6087,107 @@ function lbGraph(tr) {
     + `<div class="lb-key" style="padding-top:2px"><span><i style="background:var(--accent)"></i>Speed over ground, kn (left)</span><span><i style="background:var(--teal);opacity:.5;height:8px"></i>True wind, kn (right)</span></div>`;
 }
 async function tripGpx() {
-  const t = LB.tr; if (!t || !(t.track || []).length) { toast('No track to export yet'); return; }
-  const day = new Date(t.t0 * 1000).toISOString().slice(0, 10), name = `${lbRoute(t)}, ${day}`;
+  const t = LB.tr, e = lbEntries().find(x => x.id === LB.trId);
+  if (!t || !(t.track || []).length) { toast('No track to export yet'); return; }
+  const day = new Date(t.t0 * 1000).toISOString().slice(0, 10), name = `${e ? e.name : 'Harvest Moon'}, ${day}`;
   const iso = s => new Date(s * 1000).toISOString().replace('.000Z', 'Z');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Harvest Watch" xmlns="http://www.topografix.com/GPX/1/1">\n`
     + `<metadata><name>${esc(name)}</name><time>${iso(t.t0)}</time></metadata>\n<trk><name>${esc(name)}</name><trkseg>\n`
     + t.track.filter(p => p[1] != null).map(p => `<trkpt lat="${p[1]}" lon="${p[2]}"><time>${iso(p[0])}</time></trkpt>`).join('\n')
     + '\n</trkseg></trk>\n</gpx>\n';
-  const fname = `harvest-moon-${day}.gpx`, file = new File([xml], fname, { type: 'application/gpx+xml' });
-  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } }
-  catch (e) { if (e && e.name === 'AbortError') return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = fname;
-  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  await lbShare(new File([xml], `harvest-moon-${day}.gpx`, { type: 'application/gpx+xml' }), name);
+}
+
+// ── edit a voyage, or add one by hand (another boat) ──
+function lbEdit(id) {
+  const e = id ? lbEntries().find(x => x.id === id) : null;
+  if (id && !e) return;
+  LB.edId = e ? e.id : null;
+  const man = !e || e.src === 'manual';
+  const v = e || { d0: lbYmd(Date.now() / 1000), d1: '', from: '', to: '', nm: '', s: 0, night: 0, boat: '', role: 'Skipper', crew: '', notes: '', title: '' };
+  $('leTitle').textContent = e ? 'Edit voyage' : 'Add a voyage';
+  const inp = (id2, label, val, extra = '') => `<label class="in-label" for="${id2}">${label}</label><input class="text-in" id="${id2}" value="${esc(val)}" ${extra}>`;
+  let h = '';
+  if (man) {
+    h += `<div class="coord-grid" style="margin-top:4px"><div><label for="leD0">Started</label><input class="text-in" id="leD0" type="date" value="${esc(v.d0)}"></div>`
+      + `<div><label for="leD1">Finished (if another day)</label><input class="text-in" id="leD1" type="date" value="${esc(v.d1 && v.d1 !== v.d0 ? v.d1 : '')}"></div></div>`
+      + inp('leFrom', 'From', v.from === '—' ? '' : v.from, 'autocomplete="off"')
+      + inp('leTo', 'To <span style="color:var(--faint)">(leave blank for a round trip)</span>', v.to && v.to !== v.from ? v.to : '', 'autocomplete="off"')
+      + `<div class="coord-grid" style="margin-top:10px"><div><label for="leNm">Distance, nm</label><input class="text-in" id="leNm" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(v.nm || '')}"></div>`
+      + `<div><label for="leNight">Night hours</label><input class="text-in" id="leNight" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(v.night || '')}" placeholder="0"></div>`
+      + `<div><label for="leH">Hours under way</label><input class="text-in" id="leH" type="number" inputmode="numeric" min="0" step="1" value="${v.s ? Math.floor(v.s / 3600) : ''}"></div>`
+      + `<div><label for="leM">and minutes</label><input class="text-in" id="leM" type="number" inputmode="numeric" min="0" max="59" step="1" value="${v.s ? Math.round(v.s % 3600 / 60) : ''}"></div></div>`;
+  } else {
+    h += `<p class="note">${esc(e.route)} · ${lbDates(e)} · ${lbNm(e.nm)} nm. ${e.src === 'auto' ? 'The places, times and distance are as the boat logged them.' : 'The places, times and distance are as SailTies had them.'}</p>`;
+  }
+  h += inp('leName', 'Name <span style="color:var(--faint)">(optional)</span>', v.title, `placeholder="${esc(e ? e.route : 'e.g. Hampton to Marsh Harbour')}"`)
+    + inp('leBoat', 'Boat', v.boat, 'list="leBoats" autocomplete="off" placeholder="No boat recorded"')
+    + `<datalist id="leBoats">${LB.boats.map(b => `<option value="${esc(b)}">`).join('')}</datalist>`
+    + `<label class="in-label">Role</label><div class="seg" id="leRole">${['Skipper', 'Crew'].map(r => `<button type="button" data-r="${r}" class="${(v.role || 'Skipper') === r ? 'on' : ''}" onclick="lbRole(this)">${r}</button>`).join('')}</div>`
+    + inp('leCrew', 'Crew', v.crew, 'autocomplete="off" placeholder="Who was aboard"')
+    + `<label class="in-label" for="leNotes">Notes</label><textarea class="text-in" id="leNotes" rows="3">${esc(v.notes)}</textarea>`
+    + '<p class="note bad" id="leErr" style="margin-top:8px"></p>';
+  $('leBody').innerHTML = h;
+  const del = $('leDel');
+  del.style.display = e ? '' : 'none';
+  del.textContent = !e ? '' : e.src === 'manual' ? 'Delete' : e.hide ? 'Show again' : 'Hide';
+  $('leSave').disabled = false; $('leSave').textContent = e ? 'Save' : 'Add to the logbook';
+  $('lbSheet').classList.add('open');
+}
+function lbRole(b) { for (const x of $('leRole').children) x.classList.toggle('on', x === b); }
+function lbEditClose() { $('lbSheet').classList.remove('open'); }
+function lbEditErr(msg) { $('leErr').textContent = msg; return false; }
+// Every save reads the edits document afresh and changes only this voyage, so two
+// phones can't undo each other's edits.
+async function lbEditWrite(change, done) {
+  if (!AUTH.refresh) { openSignIn('Sign in to save changes to the logbook.'); return; }
+  const btn = $('leSave'), was = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Saving…';
+  const cur = await lbEdGet();
+  if (!cur.ok) { btn.disabled = false; btn.textContent = was; toast('Could not reach the cloud — not saved'); return; }
+  const D = cur.d && typeof cur.d === 'object' ? cur.d : {};
+  D.edit = D.edit || {}; D.add = D.add || [];
+  change(D);
+  const ok = await lbEdPut(D);
+  btn.disabled = false; btn.textContent = was;
+  if (!ok) { toast('Could not reach the cloud — not saved'); return; }
+  LB.ed = D; lbEditClose(); lbChanged(); toast(done);
+}
+function lbEditSave() {
+  const e = LB.edId ? lbEntries().find(x => x.id === LB.edId) : null, val = k => ($(k) ? $(k).value.trim() : '');
+  const on = $('leRole').querySelector('.on'), f = { title: val('leName'), boat: val('leBoat'), role: on ? on.dataset.r : 'Skipper', crew: val('leCrew'), notes: val('leNotes') };
+  $('leErr').textContent = '';
+  if (!e || e.src === 'manual') {
+    const d0 = val('leD0'), d1 = val('leD1') || d0, nm = parseFloat(val('leNm')), hh = parseFloat(val('leH')) || 0, mm = parseFloat(val('leM')) || 0;
+    if (!/^\d{4}-\d\d-\d\d$/.test(d0)) return lbEditErr('Enter the day it started.');
+    if (d1 < d0) return lbEditErr('It can’t finish before it started.');
+    if (!val('leFrom')) return lbEditErr('Enter where it started.');
+    if (!(nm > 0)) return lbEditErr('Enter the distance in nautical miles.');
+    const rec = { id: e ? e.id : 'm-' + Date.now(), d0, d1, from: val('leFrom'), to: val('leTo'), nm: Math.round(nm * 10) / 10,
+                  s: Math.round((hh * 60 + Math.min(59, mm)) * 60), night: Math.round((parseFloat(val('leNight')) || 0) * 10) / 10, ...f };
+    for (const k of Object.keys(rec)) if (rec[k] === '' || rec[k] === 0) delete rec[k];
+    rec.nm = Math.round(nm * 10) / 10; rec.role = f.role;
+    return lbEditWrite(D => { const i = D.add.findIndex(x => x && x.id === rec.id); if (i >= 0) D.add[i] = rec; else D.add.push(rec); },
+                       e ? 'Saved' : 'Added to the logbook');
+  }
+  return lbEditWrite(D => {
+    const x = Object.assign({}, D.edit[e.id]);
+    for (const k in f) { if (f[k] !== (e.orig[k] || '')) x[k] = f[k]; else delete x[k]; }
+    if (Object.keys(x).length) D.edit[e.id] = x; else delete D.edit[e.id];
+  }, 'Saved');
+}
+function lbEditDel() {
+  const e = LB.edId ? lbEntries().find(x => x.id === LB.edId) : null; if (!e) return;
+  if (e.src === 'manual') {
+    if (!confirm('Delete this voyage from the logbook?')) return;
+    return lbEditWrite(D => { D.add = D.add.filter(x => x && x.id !== e.id); delete D.edit[e.id]; }, 'Deleted')
+      .then(() => { if (!lbEntries().some(x => x.id === e.id)) closeTrip(); });
+  }
+  return lbEditWrite(D => {
+    const x = Object.assign({}, D.edit[e.id]);
+    if (e.hide) delete x.hide; else x.hide = true;
+    if (Object.keys(x).length) D.edit[e.id] = x; else delete D.edit[e.id];
+  }, e.hide ? 'Back in the logbook' : 'Hidden from the logbook');
 }
 
 // ─── her polar, as the Pi has learned it (see LPOL by the router) ───
