@@ -100,7 +100,16 @@ because Cloudflare's build settings point at it.
 | Alerts | every alert (Off / Ready / Active / Snoozed / Triggered), snooze, watcher health |
 | Instruments | also the Sailing / Motoring / Anchored switch (for the polar, logbook and cabin display) |
 | Weather | Dashboard, Daily Briefing, forecast Tables (6 models, with each model's run time), Graphs, **Maps** (wind / gust / CAPE / rain / cloud / isobars / temp / waves / currents / sea temp per model, split-screen compare, observations, lightning, Bahamas radar), Fronts, Passage planning and routing, Marine forecast (NWS zones and the Bahamas Department of Meteorology), Validation |
-| Boat | logbook (trips, tracks, GPX), polar (learned from the logs; check and trim the data day by day), deck camera, cabin display mode, boat setup, phone settings, backup GPS |
+| Boat | **logbook** (below), polar (learned from the logs; check and trim the data day by day), deck camera, cabin display mode, boat setup, phone settings, backup GPS |
+
+**The logbook** (Boat tab → Open the logbook) is every voyage in one list, so nothing needs logging in SailTies any more:
+
+- **Harvest Moon's own trips**, written by the Pi by itself (`pi/home/harvestmoon/polar/logbook.py` → `logbook/harvest-moon`, tracks in `logtrack/`), from 29 Nov 2026.
+- **The SailTies history**, 78 voyages from Aug 2025 to 27 Nov 2026 (Harvest Moon, Dufour 44.3, J80, Beneteau 331, …): `netlify/logbook-sailties.json`, from the SailTies resume export of 4 Dec 2026. Distances, times, night hours, roles and sign-offs are SailTies' figures. The export has no tracks, so each voyage's start and finish (`a`, `b`) were placed from their names by hand and are only roughly right; fix any in that file.
+- **Other boats, by hand**, and any change to a voyage (name, boat, role, crew, notes, hidden): ＋ Add / Edit, saved to `logbook/harvest-moon-edits` (needs the phone signed in).
+
+Search (places, boats, crew, notes), filters (year, boat, waters, role, 60+ nm passages, overnight, source), a miles-by-month chart (tap a month to see only it), a map of every voyage, and a résumé like SailTies' (experience, boats, countries, the five qualifying passages). Export the filtered list as CSV; each of the boat's own trips as GPX.
+A SailTies voyage on a day the boat also logged herself (same day, similar distance) is left out so nothing counts twice. Night hours for the boat's own trips are worked out in the app (sun below the horizon while under way). The waters each voyage is put in come from boxes in `LB_AREAS` in `index.html`: add one when she sails somewhere new.
 
 `watch.html`, `instruments.html`, `frame.html` are one-line redirects so old bookmarks still work.
 The previous separate pages are in `archive/netlify-v1-2026-09-23/`.
@@ -188,6 +197,7 @@ anyone may set `requestAt` / `liveRequestAt` / `liveWatchAt` on `camera/harvest-
 | `health/` | worker + guard | heartbeats, push results, ntfy quota |
 | `ais/` | guard | nearby AIS targets |
 | `modes/` | Harvest Watch (Boat tab) | e-ink display mode |
+| `logbook/`, `logtrack/` | `logbook.py` (Pi) + Harvest Watch | `logbook/harvest-moon`: every trip's figures; `logtrack/harvest-moon-<id>`: one trip's track; `logbook/harvest-moon-edits`: voyages added by hand and changes to any voyage (the app) |
 | `authcheck/`, `rulecheck/` | every signed-in program / `rulecheck.py` | sign-in proofs and rule tests (see above) |
 | `camera/` | camera + app + Wix widget | `harvest-moon`: latest deck photo (`image` bytes, `takenAt`, battery, `lastError`), the app's `requestAt` / the Pi's `requestDoneAt`, the widget's `liveRequestAt` / `liveWatchAt` / the Pi's `liveDoneAt` / `liveNote`. `harvest-moon-live`: the current live picture (`frame`, `frameAt`, `state`, `endsAt`) |
 
