@@ -104,8 +104,8 @@ because Cloudflare's build settings point at it.
 
 **The logbook** (Boat tab → Open the logbook) is every voyage in one list, so nothing needs logging in SailTies any more:
 
-- **Harvest Moon's own trips**, written by the Pi by itself (`pi/home/harvestmoon/polar/logbook.py` → `logbook/harvest-moon`, tracks in `logtrack/`), from 29 Nov 2026.
-- **The SailTies history**, 78 voyages from Aug 2025 to 27 Nov 2026 (Harvest Moon, Dufour 44.3, J80, Beneteau 331, …): `netlify/logbook-sailties.json`, from the SailTies resume export of 4 Dec 2026. Distances, times, night hours, roles and sign-offs are SailTies' figures. The export has no tracks, so each voyage's start and finish (`a`, `b`) were placed from their names by hand and are only roughly right; fix any in that file.
+- **Harvest Moon's own trips**, logged under her model, Island Packet 380, and written by the Pi by itself (`pi/home/harvestmoon/polar/logbook.py` → `logbook/harvest-moon`, tracks in `logtrack/`), from 29 Nov 2026.
+- **The SailTies history**, 78 voyages from Aug 2025 to 27 Nov 2026 (Island Packet 380 — Harvest Moon herself — Dufour 44.3, J80 and Beneteau 331): `netlify/logbook-sailties.json`, from the SailTies resume export of 4 Dec 2026. Distances, times, night hours, roles and sign-offs are SailTies' figures. The export has no tracks, so each voyage's start and finish (`a`, `b`) were placed from their names by hand and are only roughly right; fix any in that file.
 - **Other boats, by hand**, and any change to a voyage (name, boat, role, crew, notes, hidden): ＋ Add / Edit, saved to `logbook/harvest-moon-edits` (needs the phone signed in).
 
 Search (places, boats, crew, notes), filters (year, boat, waters, role, 60+ nm passages, overnight, source), a miles-by-month chart (tap a month to see only it), a map of every voyage, and a résumé like SailTies' (experience, boats, countries, the five qualifying passages). Export the filtered list as CSV; each of the boat's own trips as GPX.
