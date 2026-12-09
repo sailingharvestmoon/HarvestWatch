@@ -12,6 +12,40 @@ The script is `widget/harvest-watch-widget.js` in this repo (not part of the app
 | Large | Medium plus 24 h of wind and the Daily Briefing's first lines | as Medium |
 | Lock Screen (rectangular, inline, circular) | State, wind and the anchor watch in a line or two | The menu |
 
+While a generator or outboard timer is running, the regular widgets show it too
+(e.g. "Outboard 14:23", counting up).
+
+## Hours & notes (a second widget)
+
+Add another Scriptable widget (Script: Harvest Watch) and type **jobs** in its
+**Parameter** box.
+
+| Size | Shows | Tap |
+|---|---|---|
+| Medium | Generator and Outboard rows: **Start/Stop timer** (red with the time running), quick adds (generator +1/4, +1/2, +1 h; outboard +10, +15, +30 min) and today's total; a **Note** button and the notes waiting | Each button does its thing; the engine's name adds any amount, or for another day |
+| Large | The same, plus everything waiting for the morning (hours and notes, with times) | as Medium |
+| Small | Today's hours, a running timer, notes waiting | A menu with all of it |
+| Lock Screen | A running timer, or today's hours and notes waiting | The menu |
+
+- **Timers:** Start when it goes on, Stop when it goes off. Stop shows the minutes, which you
+  can change (if you forgot, put the real time), or discard. A reminder comes after 30 min
+  (outboard) or 3 h (generator) in case one was left running. Both phones see the same timers.
+- **Notes:** anything for the maintenance tracker - something to buy, a project, work you did,
+  a question. The keyboard's microphone works for dictating.
+- **No signal (in the dinghy, ashore):** everything is kept on the phone and sent at the next
+  chance (the widget says "not sent yet" meanwhile).
+- **Undo:** tap the widget (not a button) -> Undo, within 30 minutes.
+- **Each morning at 6:33** a scheduled Claude session files it all into the maintenance tracker:
+  hours onto the Generator and Outboard meters (as the tracker's own quick adds do), notes into
+  To buy, Projects, the log (and the reminder it completes), or, if it isn't sure, Questions.
+  Each change shows in the tracker's History. Use the widget *or* the tracker's quick-add buttons
+  for a run, not both, or it's counted twice.
+- **Siri (optional):** Shortcuts app -> + -> Dictate Text -> Run Script (Scriptable, Harvest Watch,
+  Parameter: Dictated Text). Name it "Boat note": "Hey Siri, boat note".
+- The entries go through the boat's cloud database (`inbox/`, `timers/`), which, like the boat's
+  position, anyone with the address could read. Keep anything private out of the notes.
+  They're cleared after two weeks.
+
 With the Vesper off it says so ("Vesper off"), and with no signal it shows the last
 copy, marked "offline".
 
@@ -43,5 +77,7 @@ Switching the state writes the same request as the app's Instruments switch
 - **Updating the script:** copy the new version and paste it over the old one in Scriptable.
   (The script is plain ASCII - emoji are written as codes like `\u{2693}` - so copying it from
   Safari can't garble them.)
-- **Signing in again:** if the password changes, the next switch asks again.
+- **Signing in again:** if the password changes, the next switch (or hours, or note) asks again.
+- **Open the tracker** from the hours menu: put your maintenance tracker's link in `TRACKER_URL`
+  at the top of the script.
 - If "Open Harvest Watch" goes to the wrong place, change `APP_URL` at the top of the script.
