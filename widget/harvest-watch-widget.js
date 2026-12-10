@@ -13,8 +13,9 @@
 // HOURS & NOTES - on the Large and taller widgets they sit under the state buttons: a
 // start/stop timer and quick-add buttons for the generator and the outboard, and a button
 // for a quick note (a project, something to buy, work done). For a widget with only those,
-// type   jobs   in its Parameter box (any size); type   boat   for the boat without them. They're kept on the phone first, so they work with no signal in the
-// dinghy, and sent when there is. Each morning at 6:33 Claude files them into the
+// type   jobs   in its Parameter box (any size); type   boat   for the boat without them.
+// They're kept on the phone first, so they work with no signal in the dinghy, and sent
+// when there is. Each morning at 6:33 Claude files them into the
 // maintenance tracker: hours onto the meters, notes into To buy, Projects, the log...
 //
 // Reading needs nothing: the boat's data is public to read. Switching the state, hours and
