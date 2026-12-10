@@ -20,6 +20,9 @@ Three things to know before running it:
   * For the same reason it keeps the LOGBOOK (logbook.py: every trip, its
     track and figures, sent to the app) and rebuilds the learned polar after
     each trip and once a day (polar_sync.py), which the app's router uses.
+    After each build the logbook takes its sailing and motoring time from
+    the polar data, so a stretch marked Motoring on the app's polar timeline
+    is put right in both.
   * The boat state can also be set from the Harvest Watch app, and goes to
     Sailing / Anchored by itself when she moves off or stays put
     (boatstate.py); the newest change wins, buttons included.
@@ -788,7 +791,8 @@ def run_logger(stream, args):
                 sync.trip_ended(summ)
                 if summ.get("why") == "stopped":
                     bst.set("anchored", "auto")
-            book = Logbook(on_trip_end=ended, on_trip_start=started)
+            book = Logbook(on_trip_end=ended, on_trip_start=started, drive=sync.drive)
+            sync.on_built = book.load_drive      # the polar data's sailing/motoring -> the logbook
         except Exception as exc:                 # never stops the polar log
             print("[logbook] not started: {!r}".format(exc), file=sys.stderr)
 

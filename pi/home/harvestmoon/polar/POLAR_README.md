@@ -78,6 +78,11 @@ C Anchored, D Redraw**. The state shows top right on the dashboard (or on a
 - Motoring: rows logged, marked `motoring=1`, `state=motoring`; polar_build drops them.
 - Anchored: nothing logged.
 
+Forgot to switch? Put it right afterwards in the app (Boat → polar → Check the
+data → the day): drag across the stretch and mark it **Motoring** or
+**Sailing**. That changes the polar and the logbook's sailing and motoring time
+both; see "Built by itself, and the logbook" below.
+
 Check the current state on the Pi: `cat /var/lib/harvest-moon/boat_state.json`.
 The old hand flag (`touch /run/harvestmoon.motoring`) still marks motoring too,
 and RPM on the NMEA bus would as well.
@@ -116,6 +121,19 @@ track, in `~/logbook` and in the app (Boat tab, Logbook). A trip starts when
 you leave anchor (button) or simply move off 300 m; it ends on Anchored, after
 30 minutes within 150 m of one spot (ending when you got there), or when the
 Vesper has been off for 2 hours.
+
+**Sailing or motoring is decided once, for both.** Each build calls every
+logged minute sailing or motoring: the switch, then motoring found in the data
+(pointing under 38° true, or too fast to be sailing in under 14 kn), then the
+stretches marked in the app (`polars/harvest-moon-cfg`: `motor` marked
+Motoring, `keeps` marked Sailing; the newest mark wins where they overlap).
+The polar leaves the motoring out; a stretch marked Sailing goes in even where
+the switch said Motoring. Where the call differs from the switch it goes in
+`polar_drive.json` (`--drive`), and the logbook moves that time between each
+finished trip's sailing and motoring and recolours its track for the app. The
+switch's own figures stay in `trips.json` as `sail_s0`/`motor_s0` and the
+track files stay as logged, so removing a mark puts them back. Cuts and days
+switched off only leave things out of the polar.
 
 ## Reading the output
 
