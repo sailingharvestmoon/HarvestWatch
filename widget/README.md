@@ -9,16 +9,20 @@ The script is `widget/harvest-watch-widget.js` in this repo (not part of the app
 |---|---|---|
 | Small | Sailing/Motoring/Anchored, wind now (true, gust), the anchor watch (distance from the anchor / alarm radius, amber at 80%, red past it), when the boat last reported | A menu: switch the state, or open Harvest Watch |
 | Medium | The same, plus depth, the next 12 h of wind (bars coloured as the forecast table, gust ticks; the dashboard's model) and **Sailing / Motoring / Anchored buttons** | A button switches to that state; anywhere else opens the menu |
-| Large | Medium plus 24 h of wind and the Daily Briefing's first lines | as Medium |
+| Large (and the taller size) | Medium plus the swing circle, 24 h of wind, the **generator and outboard hours and the Note button** (see below) and, on the taller size, the Daily Briefing's first lines | as Medium |
 | Lock Screen (rectangular, inline, circular) | State, wind and the anchor watch in a line or two | The menu |
 
 While a generator or outboard timer is running, the regular widgets show it too
 (e.g. "Outboard 14:23", counting up).
 
-## Hours & notes (a second widget)
+The widget's **Parameter** box picks what it shows: empty for the above; **boat** for the
+boat without the hours and notes (the Large size then has the briefing again); **jobs** for
+only the hours and notes, at any size (below).
 
-Add another Scriptable widget (Script: Harvest Watch) and type **jobs** in its
-**Parameter** box.
+## Hours & notes
+
+They're on the Large and taller widgets under the state buttons. For a widget with only them,
+add another Scriptable widget (Script: Harvest Watch) and type **jobs** in its **Parameter** box.
 
 | Size | Shows | Tap |
 |---|---|---|

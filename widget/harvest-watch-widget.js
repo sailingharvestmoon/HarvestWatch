@@ -10,10 +10,10 @@
 //   Large       + the next 24 h and the morning briefing's first lines.
 //   Lock Screen wind and the anchor watch, in a line or two. Tap: switch the state.
 //
-// HOURS & NOTES - a second widget: add another Scriptable widget, Script: Harvest Watch,
-// and type   jobs   in its Parameter box. It has a start/stop timer and quick-add buttons
-// for the generator and the outboard, and a button for a quick note (a project, something
-// to buy, work done). They're kept on the phone first, so they work with no signal in the
+// HOURS & NOTES - on the Large and taller widgets they sit under the state buttons: a
+// start/stop timer and quick-add buttons for the generator and the outboard, and a button
+// for a quick note (a project, something to buy, work done). For a widget with only those,
+// type   jobs   in its Parameter box (any size); type   boat   for the boat without them. They're kept on the phone first, so they work with no signal in the
 // dinghy, and sent when there is. Each morning at 6:33 Claude files them into the
 // maintenance tracker: hours onto the meters, notes into To buy, Projects, the log...
 //
@@ -651,45 +651,61 @@ function medium(D) {
   w.url = runUrl(null);                     // elsewhere on it: the menu (switch, or open the app)
   return w;
 }
-// Large, and any taller size iOS offers: everything in rows, the buttons across.
-function big(D) {
-  const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(14, 16, 12, 16);
+// Large, and any taller size iOS offers: everything in rows, the buttons across. With J (the
+// hours & notes), the generator and outboard rows and the note button go under the state
+// buttons, and the chart and briefing get a little shorter to make room. compact: the square
+// Large size, which has no room left for the briefing.
+function big(D, J, compact) {
+  const w = new ListWidget(); w.backgroundColor = C.bg; w.setPadding(compact ? 12 : 14, 16, compact ? 10 : 12, 16);
   const hd = w.addStack(); hd.centerAlignContent();
   txt(hd, BOAT, 12, C.muted, 'semi'); hd.addSpacer();
-  if (runningLine(hd, D, 12)) hd.addSpacer(); footer(hd, D);
-  w.addSpacer(4);
+  if (J) { if (J.unsent) { txt(hd, `${J.unsent} not sent yet`, 10, C.warn, 'semi'); hd.addSpacer(); } }   // a running timer shows in its row
+  else if (runningLine(hd, D, 12)) hd.addSpacer();
+  footer(hd, D);
+  w.addSpacer(compact ? 2 : 4);
   const top = w.addStack(); top.layoutHorizontally(); top.centerAlignContent();
   const l = top.addStack(); l.layoutVertically();
-  windBlock(l, D, 44);
+  windBlock(l, D, compact ? 36 : J ? 40 : 44);
   const A = anchorLine(D);
-  l.addSpacer(4); txt(l, A.alarm ? `${A.s} \u26A0` : A.s, 14, A.c, 'semi');
+  l.addSpacer(compact ? 2 : 4); txt(l, A.alarm ? `${A.s} \u{26A0}` : A.s, compact ? 13 : 14, A.c, 'semi');
   const bits = [];
   if (D.wind && D.wind.depth != null) bits.push(`depth ${D.wind.depth.toFixed(1)} ft`);
   if (D.anchor && D.anchor.brg != null && D.anchor.dist > 15) bits.push(`lying ${compass(D.anchor.brg)} of it`);
-  if (bits.length) txt(l, bits.join(' \u00B7 '), 12, C.muted);
+  if (bits.length) txt(l, bits.join(' \u{B7} '), compact ? 11 : 12, C.muted);
   top.addSpacer();
-  const sw = swing(D, 96);
-  if (sw) { const im = top.addImage(sw); im.imageSize = new Size(96, 96); }
-  w.addSpacer(10);
+  const sz = compact ? 76 : J ? 88 : 96, sw = swing(D, sz);
+  if (sw) { const im = top.addImage(sw); im.imageSize = new Size(sz, sz); }
+  w.addSpacer(compact ? 6 : 10);
   const row = w.addStack(); row.layoutHorizontally();
   const cur = shownState(D);
-  STATES.forEach((s, k) => { if (k) row.addSpacer(8); stateButton(row, s, cur, 96, 40, 13); });
-  w.addSpacer(12);
-  const img = chart(D, 24, 308, 104, true);
-  if (img) { const im = w.addImage(img); im.imageSize = new Size(308, 104); }
-  if (D.fc) txt(w, `${D.fc.model} \u00B7 next 24 h \u00B7 knots, gusts as grey ticks, arrows where it blows to`, 9, C.muted);
+  STATES.forEach((s, k) => { if (k) row.addSpacer(8); stateButton(row, s, cur, 96, compact ? 32 : J ? 36 : 40, compact ? 12 : 13); });
+  if (J) {
+    w.addSpacer(compact ? 8 : 10);
+    const S = { lw: 66, bw: 80, qw: 46, h: 30, f: 12 };
+    engineRow(w, J, 'generator', S); w.addSpacer(5);
+    engineRow(w, J, 'outboard', S); w.addSpacer(5);
+    notesRow(w, J, 30, 12);
+  }
+  w.addSpacer(compact ? 8 : 12);
+  const ch = compact ? 58 : J ? 72 : 104, img = chart(D, 24, 308, ch, true);
+  if (img) { const im = w.addImage(img); im.imageSize = new Size(308, ch); }
+  if (D.fc && !compact) txt(w, J ? `${D.fc.model} \u{B7} next 24 h` : `${D.fc.model} \u{B7} next 24 h \u{B7} knots, gusts as grey ticks, arrows where it blows to`, 9, C.muted);
   const S = D.briefing && D.briefing.sec;
-  if (S) {
-    w.addSpacer(10);
-    txt(w, `Briefing \u00B7 ${D.briefing.title}`, 12, C.accent, 'semi');
+  if (S && !compact) {
+    w.addSpacer(J ? 8 : 10);
+    txt(w, `Briefing \u{B7} ${D.briefing.title}`, 12, C.accent, 'semi');
     const line = (k, label) => { if (!S[k]) return; w.addSpacer(3); const t = txt(w, `${label || k}: ${S[k]}`, 11, C.ink); t.lineLimit = 2; };
-    line('Today'); line('Tonight'); line('Tomorrow'); line('Next days');
+    line('Today'); line('Tonight'); line('Tomorrow'); if (!J) line('Next days');
     const small = [];
     if (S.Tides) small.push('Tides ' + S.Tides.replace(/^[^:]*:\s*/, '').split(', ').slice(0, 3).join(', ').replace(/\.$/, ''));
     if (S.Sun) small.push(S.Sun.replace(/\.$/, ''));
     if (S.Pressure) small.push(S.Pressure.replace(/\.$/, ''));
     if (S.Seas) small.push('Seas ' + S.Seas.replace(/\.$/, ''));
-    if (small.length) { w.addSpacer(6); for (const x of small) { const t = txt(w, x, 10, C.muted); t.lineLimit = 2; } }
+    if (small.length) {
+      w.addSpacer(J ? 4 : 6);
+      if (J) { const t = txt(w, small.join(' \u{B7} '), 10, C.muted); t.lineLimit = 2; }          // the short facts run together
+      else for (const x of small) { const t = txt(w, x, 10, C.muted); t.lineLimit = 2; }
+    }
   }
   w.addSpacer();
   w.url = runUrl(null);
@@ -859,7 +875,10 @@ async function loadAll(withForecast) {
 }
 
 const family = String(config.widgetFamily || 'medium');
-const JOBS = /^(jobs?|hours|notes)$/i.test(String(args.widgetParameter || '').trim());   // the widget's Parameter box
+// The widget's Parameter box: empty - the boat, and on the Large and taller sizes the hours &
+// notes too; "jobs" - only the hours & notes; "boat" - only the boat.
+const PARAM = String(args.widgetParameter || '').trim().toLowerCase();
+const JOBS = /^(jobs?|hours|notes)$/.test(PARAM), BOAT_ONLY = /^(boat|wind)$/.test(PARAM);
 const q = args.queryParameters || {};
 if (config.runsInWidget) {
   // small, medium, the Lock Screen shapes - and anything else (large, or a newer taller size) gets the big layout
@@ -868,6 +887,10 @@ if (config.runsInWidget) {
   if (JOBS) {
     const J = await loadJobs(true);
     w = kind === 'small' ? jobsSmall(J) : kind === 'lock' ? jobsLock(J, family) : kind === 'medium' ? jobsMedium(J) : jobsBig(J);
+  } else if (kind === 'big' && !BOAT_ONLY) {
+    const [D, J] = await Promise.all([load(true), loadJobs(true)]);       // only loadJobs sends what's waiting
+    D.timers = J.timers;
+    w = big(D, J, family === 'large');
   } else {
     const D = await loadAll(kind === 'medium' || kind === 'big');
     w = kind === 'small' ? small(D) : kind === 'lock' ? lockScreen(D, family) : kind === 'medium' ? medium(D) : big(D);
