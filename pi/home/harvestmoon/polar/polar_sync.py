@@ -20,12 +20,15 @@ Files (next to this one):
   polar.json         the same for the app, plus how many cells are measured
   polar_build.log    what the last build printed
   polar_sync.json    when it last built and uploaded
+  polar_drive.json   sailing or motoring where the polar data differs from the
+                     switch; the logbook corrects its trips from it (on_built)
 
 Firestore: polars/<vessel>  {data: polar.json as text, at}
            polars/<vessel>-cfg  (written by the app's "Check the data" page)
              exclude    days to leave out, "YYYY-MM-DD,YYYY-MM-DD"
-             cuts       stretches to leave out, "from/to;from/to" (minutes, UTC)
-             keeps      stretches the data called motoring that were sailing
+             cuts       stretches to leave out of the polar, "from/to;from/to" (minutes, UTC)
+             keeps      stretches marked Sailing (the switch or the data said motoring)
+             motor      stretches marked Motoring (the switch said sailing)
              rebuildAt  a rebuild asked for at this time (ms)
            read every 5 minutes; the last copy is kept for when there's no internet.
            polars/<vessel>-day-<YYYY-MM-DD>  each day's minute-by-minute timeline,
@@ -65,7 +68,7 @@ PERCENTILE = 70
 # router's fallback until the new one has enough measured.
 LEARN_FROM_DEFAULT = "2026-10-23"
 DAILY_HOUR = 4
-BUILD_VERSION = 9          # bump when polar_build.py changes how it reads the logs: rebuilds at once
+BUILD_VERSION = 10         # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):
@@ -84,6 +87,8 @@ class PolarSync:
         self.days_dir = os.path.join(folder, "polar_days")
         self.cache = os.path.join(folder, "polar_cache")
         self.state_path = os.path.join(folder, "polar_sync.json")
+        self.drive = os.path.join(folder, "polar_drive.json")
+        self.on_built = None                  # called after each build (the logbook re-reads polar_drive.json)
         self.upload = upload
         self.want = threading.Event()
         self.why = ""
@@ -145,10 +150,11 @@ class PolarSync:
             return                            # offline: keep the last copy
         sv = lambda k: f.get(k, {}).get("stringValue") or ""
         ex = ",".join(sorted(d for d in sv("exclude").split(",") if d.strip()))
-        cuts, keeps, since = sv("cuts"), sv("keeps"), sv("since")
+        cuts, keeps, motor, since = sv("cuts"), sv("keeps"), sv("motor"), sv("since")
         ask = int(f.get("rebuildAt", {}).get("integerValue") or 0)
-        if (ex, cuts, keeps, since) != (self.st.get("exclude", ""), self.st.get("cuts", ""), self.st.get("keeps", ""), self.st.get("since", "")) or ask > self.st.get("asked", 0):
-            self.st.update(exclude=ex, cuts=cuts, keeps=keeps, since=since, asked=ask)
+        was = tuple(self.st.get(k, "") for k in ("exclude", "cuts", "keeps", "motor", "since"))
+        if (ex, cuts, keeps, motor, since) != was or ask > self.st.get("asked", 0):
+            self.st.update(exclude=ex, cuts=cuts, keeps=keeps, motor=motor, since=since, asked=ask)
             self._save()
             self.request("asked from the app")
 
@@ -212,10 +218,11 @@ class PolarSync:
         rng = lambda t: [x.split("/", 1) for x in t.split(";") if "/" in x]
         with open(self.cfg_path, "w") as fh:
             json.dump({"exclude": [d for d in self.st.get("exclude", "").split(",") if d],
-                       "cuts": rng(self.st.get("cuts", "")), "keeps": rng(self.st.get("keeps", ""))}, fh)
+                       "cuts": rng(self.st.get("cuts", "")), "keeps": rng(self.st.get("keeps", "")),
+                       "motor": rng(self.st.get("motor", ""))}, fh)
         cmd = [sys.executable, os.path.join(HERE, "polar_build.py"), "--log-dir", self.log_dir,
                "--out", self.pol, "--json", self.json, "--percentile", str(PERCENTILE),
-               "--cfg", self.cfg_path, "--days-dir", self.days_dir, "--cache", self.cache]
+               "--cfg", self.cfg_path, "--days-dir", self.days_dir, "--cache", self.cache, "--drive", self.drive]
         lf = self.learn_from()
         if lf:
             cmd += ["--learn-from", lf]
@@ -234,6 +241,11 @@ class PolarSync:
                     d.get("status"), d.get("measured", 0), d.get("cells", 120), d.get("hours", 0)))
             except (OSError, ValueError):
                 log("build finished with code {}, no polar.json".format(r.returncode))
+            if self.on_built:
+                try:
+                    self.on_built()
+                except Exception as exc:
+                    log("after-build hook: {!r}".format(exc))
             self._build_before(lf)
         except subprocess.TimeoutExpired:
             # Don't start straight over: wait for the next trip, the next day or the app.
