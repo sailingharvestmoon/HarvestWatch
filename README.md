@@ -52,7 +52,7 @@ Michael DataHub Files/
 What each service does:
 
 - **sensors** — reads the Vesper (192.168.1.167:39150) and posts wind/depth/temp/speed/heading to `telemetry/`, and GPS + bow position to `vessels/` every 60 s.
-- **guard** — the main anchor watcher (every 10 s): drag, swing, wind/gust, lying off the wind, AIS; sends ntfy alerts from the boat; runs the dead-man's-switch offline alert.
+- **guard** — the main anchor watcher (every 10 s): drag, swing, wind/gust, lying off the wind, AIS; sends ntfy alerts from the boat; runs the dead-man's-switch offline alert. Also sends the weather worker's pushes (Daily Briefing, forecast warnings) from the boat: it checks `weather/harvest-moon-outbox` every minute (see *Pushes from the weather worker* below).
 - **weather** — NWS forecast/obs, NOAA tides, sun/moon → `weather/` every 30 min; the seven model forecasts (ECMWF, GFS, UKMO, ICON, NAM, HRRR, AIFS, plus waves) from Open-Meteo → `weather/harvest-moon-forecast` every hour, or within a minute when the app's ↻ Refresh asks.
 - **wxgrid** — pulls forecast map grids (~225 points) for the area the app's Maps view is showing, for just the models on screen, and keeps them fresh every 6 h while someone has looked in the last 2 days → `weather/harvest-moon-grid-<model>`. The app asks for a new area via `weather/harvest-moon-gridview` when you pan or zoom off the data. Each new area costs ~225 of Open-Meteo's 10,000 free daily calls per model shown.
 - **frame** — drives the e-ink display (photos / dashboard / info screen), mode set from the app's Boat tab. Its side buttons set the boat state for the polar logger: A Sailing, B Motoring, C Anchored, D Redraw (saved in `/var/lib/harvest-moon/boat_state.json`; shown top right on the dashboard). The state can also be set from the app's Instruments tab, and switches itself when she moves off or stays put (`polar/boatstate.py`); the newest change wins.
@@ -154,7 +154,21 @@ position, so it keeps working with the boat shut down. Deployed by Cloudflare Wo
 Kept separate from the anchor watcher so weather can never slow an alarm.
 Outside NWS land (the Bahamas, the Caribbean, well offshore: anywhere NWS's nearest town is more than 60 km from the boat, `NWS_MAX_KM`), the "Now" summary and 3-day forecast come from Open-Meteo at the boat, and the place name from OpenStreetMap (Nominatim, asked again only after the boat moves 5 nm; position shown if it has no name). Tides stay NOAA, which still covers some Bahamas stations (e.g. Pelican Harbor, Abaco).
 Secrets (Cloudflare dashboard → the worker → Settings → Variables and Secrets, type **Secret**): `FB_EMAIL`, `FB_PASSWORD`
-— the boat systems Firebase login, so its writes pass the locked database rules.
+— the boat systems Firebase login, so its writes pass the locked database rules. `NTFY_TOPIC`, `NTFY_TOKEN` — for
+its backup sends (below).
+
+**Pushes from the weather worker.** The Daily Briefing and the forecast warnings are worked out here, but **sent
+from the boat**: ntfy limits messages per internet address, and Cloudflare's addresses are shared with thousands of
+strangers, so ntfy often refused them ("daily message quota reached", 429), the way it used to refuse the anchor
+alarms. The worker queues each push in `weather/harvest-moon-outbox`; `guard` on the Pi sends it from the boat's
+address and retries (2, 4, 6 … then every 10 min) until it expires: the briefing 4 h after it's queued, a warning
+when the event starts (12 h at most). The worker sends one itself only as a backup: at once if the Pi's sender has
+gone quiet (`guardRelayAt` in `health/harvest-moon` more than 5 min old: guard stopped, Pi off, no internet
+aboard), or if the boat hasn't got it out within 15 min. The briefing is queued at the hour set in the app; if the
+briefing is more than 6 h old (the forecast failing) it waits for a fresh one, up to 4 h past the hour. What
+happened to the last one shows in the app: Alerts → Daily briefing / Forecast warnings ("Sent 2h ago from the boat",
+"Still trying, last try 3m ago: ntfy -> 429 …"). Test: `?run=briefing` queues today's briefing as a test push
+(expires in an hour); `?run=outbox` runs the backup check now.
 
 **Data feed:** `https://harvest-weather.<your-subdomain>.workers.dev/data` returns everything the app knows as one
 plain JSON document — position, instruments, weather/tides/sun/moon, the 7-model forecast, anchor watch, AIS, swing
@@ -192,7 +206,7 @@ anyone may set `requestAt` / `liveRequestAt` / `liveWatchAt` on `camera/harvest-
 |---|---|---|
 | `vessels/` | sensors | GPS + bow position |
 | `telemetry/` | sensors | wind, depth, temp, speed, heading |
-| `weather/` | weather, wxgrid, app | forecast, tides, sun/moon; `harvest-moon-forecast` = model table; `harvest-moon-grid-*` = map grids; `harvest-moon-places` = saved forecast locations and the one in use; `harvest-moon-gridview` = the map area the app wants |
+| `weather/` | weather, wxgrid, app, guard | forecast, tides, sun/moon; `harvest-moon-forecast` = model table; `harvest-moon-grid-*` = map grids; `harvest-moon-places` = saved forecast locations and the one in use; `harvest-moon-gridview` = the map area the app wants; `harvest-moon-outbox` = pushes waiting to go out (`msgs` and `cloud` by the weather worker, `boat` by guard) |
 | `alarms/` | Harvest Watch | anchor, radius, every alert setting, snooze, app preferences (`ui*`, `fc*`) |
 | `state/` | worker + guard | shared alert latches |
 | `tracks/` | worker | swing track |

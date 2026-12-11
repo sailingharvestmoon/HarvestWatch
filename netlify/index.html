@@ -2362,7 +2362,7 @@ const ALERTS = [
     summary: () => `${C('aisWarnM')} m warning · ${C('aisCollisionM')} m collision`,
     now: () => { const n = aisRows().length; return S.ais ? `${n} target${n === 1 ? '' : 's'} within 2 km` : ''; } },
   { id: 'fcst', icon: '🌦️', name: 'Forecast warnings', en: 'fcAlertEnabled', always: true,
-    desc: 'Hear about Sunday\'s front on Friday. After each hourly forecast the weather worker checks the next hours at the forecast spot (the boat, or the place picked for the forecast) for strong wind, gusts, thunderstorms or pressure falling fast, by at least the number of models set here. It pushes once per event, and again only if the event moves by half a day or gets 5 kn (3 hPa) worse. Works whether or not the anchor watch is on.',
+    desc: 'Hear about Sunday\'s front on Friday. After each hourly forecast the weather worker checks the next hours at the forecast spot (the boat, or the place picked for the forecast) for strong wind, gusts, thunderstorms or pressure falling fast, by at least the number of models set here. It pushes once per event, and again only if the event moves by half a day or gets 5 kn (3 hPa) worse. The push goes out from the boat (ntfy refuses Cloudflare too often), and is tried again until the event starts; the cloud sends it only if the boat can\'t. Works whether or not the anchor watch is on.',
     fields: [
       { k: 'fcAlertWindKn', label: 'Sustained wind over', min: 10, max: 50, step: 1, unit: 'kn' },
       { k: 'fcAlertGustKn', label: 'Gusts over', min: 15, max: 70, step: 1, unit: 'kn' },
@@ -2370,10 +2370,11 @@ const ALERTS = [
       { k: 'fcAlertHours', label: 'Looking ahead', min: 12, max: 96, step: 6, unit: 'h', int: true },
       { k: 'fcAlertModels', label: 'Models that must agree', min: 1, max: 6, step: 1, unit: '', int: true }],
     summary: () => `${C('fcAlertWindKn')} kn wind · ${C('fcAlertGustKn')} kn gusts · next ${C('fcAlertHours')} h`,
-    now: () => FCA.err && FCA.err !== 'none' ? `Not sent: ${FCA.err}` : FCA.last ? `Last: ${FCA.last}` : '',
+    now: () => pushStatus('fca'),
     saved: 'Saved — checked with the next hourly forecast' },
   { id: 'brief', icon: '📰', name: 'Daily briefing', en: 'briefPushEnabled', always: true,
-    desc: 'The Daily Briefing (menu → Daily Briefing) pushed to your phone once a day: today and tonight, tomorrow, the next days, seas, pressure, how well the models agree, tides, and which model has been best here lately. The hour is local time at the forecast spot.',
+    desc: 'The Daily Briefing (menu → Daily Briefing) pushed to your phone once a day: today and tonight, tomorrow, the next days, seas, pressure, how well the models agree, tides, and which model has been best here lately. The hour is local time at the forecast spot. It goes out from the boat (ntfy refuses Cloudflare too often); if it can\'t go at that hour, it keeps trying for 4 hours, and the cloud sends it only if the boat can\'t.',
+    now: () => pushStatus('brief'),
     fields: [{ k: 'briefHour', label: 'Send at', min: 0, max: 23, step: 1, unit: ':00', int: true, hour: true }],
     summary: () => `at ${String(C('briefHour')).padStart(2, '0')}:00`,
     saved: 'Saved — the briefing comes at that hour each day' },
@@ -2386,18 +2387,39 @@ const ALERTS = [
     fields: [{ k: 'dailyPingHour', label: 'Send at', min: 0, max: 23, step: 1, unit: ':00', hour: true }],
     summary: () => `at ${String(C('dailyPingHour')).padStart(2, '0')}:00` }
 ];
-// What the weather worker last did with forecast warnings (weather/<vessel>-wxstate).
-const FCA = { last: '', err: '' };
-async function loadFcaState() {
+// What happened to the last briefing and forecast warning pushes. The weather
+// worker queues them in weather/<vessel>-outbox ("msgs"); the Pi sends them
+// and records the outcome ("boat"), the worker only as a backup ("cloud").
+// Anything that stops one being queued is in weather/<vessel>-wxstate.
+const PO = { msgs: [], boat: {}, cloud: {}, fcaErr: '', briefNote: '' };
+async function loadPushState() {
   try {
-    const r = await fetch(`${FSB}/weather/${VESSEL}-wxstate?mask.fieldPaths=fcAlertLast&mask.fieldPaths=fcAlertErr`, { cache: 'no-store' });
-    if (!r.ok) return;
-    const f = (await r.json()).fields || {}, last = str(f.fcAlertLast);
-    const er = str(f.fcAlertErr), m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/.exec(er);
-    FCA.err = m ? `${m[2]} (${ago(Date.parse(m[1]))})` : er;
-    FCA.last = last ? `${ago(Date.parse(last.slice(0, 24)))} — ${last.slice(25)}` : '';
+    const J = (f, d) => { try { const v = JSON.parse(str(f)); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } };
+    const [ro, rs] = await Promise.all([fetch(`${FSB}/weather/${VESSEL}-outbox`, { cache: 'no-store' }),
+      fetch(`${FSB}/weather/${VESSEL}-wxstate?mask.fieldPaths=fcAlertErr&mask.fieldPaths=briefNote`, { cache: 'no-store' })]);
+    const o = ro.ok ? (await ro.json()).fields || {} : {}, w = rs.ok ? (await rs.json()).fields || {} : {};
+    PO.msgs = (J(o.msgs, []) || []).filter(m => m && m.id); PO.boat = J(o.boat, {}); PO.cloud = J(o.cloud, {});
+    PO.fcaErr = str(w.fcAlertErr); PO.briefNote = str(w.briefNote);
     paintAlerts();
   } catch (e) {}
+}
+function pushStatus(kind) {
+  const m = PO.msgs.filter(x => x.kind === kind).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+  if (kind === 'fca') {                 // the worker couldn't queue it (rare)
+    const x = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/.exec(PO.fcaErr), t = x ? Date.parse(x[1]) : 0;
+    if (x && (!m || t > m.at)) return `Not sent: ${x[2]} (${ago(t)})`;
+  }
+  if (kind === 'brief') {               // waiting for a briefing fresh enough to send
+    const x = /^(\d{4}-\d\d-\d\d) waiting: (.*)$/.exec(PO.briefNote);
+    if (x && !(m && m.id === 'brief-' + x[1])) return `Not sent yet: ${x[2]}`;
+  }
+  if (!m) return '';
+  const b = PO.boat[m.id] || {}, c = PO.cloud[m.id] || {}, name = String(m.title || '').replace(/^Harvest Moon — /, '');
+  if (b.sentAt) return `Sent ${ago(b.sentAt)} from the boat: ${name}`;
+  if (c.sentAt) return `Sent ${ago(c.sentAt)} from the cloud (the boat couldn't): ${name}`;
+  const err = [b, c].filter(y => y.errAt).sort((y, z) => z.errAt - y.errAt)[0];
+  if (Date.now() < (m.until || 0)) return err ? `Still trying, last try ${ago(err.errAt)}: ${err.err}` : `Waiting to be sent (queued ${ago(m.at)})`;
+  return `Not sent: ${err ? err.err : 'neither the boat nor the cloud got to it'} (${name})`;
 }
 function alertStatus(a) {
   const enabled = a.en ? C(a.en) : true;
@@ -7928,7 +7950,7 @@ function showView(v) {
   if (v === 'brief') loadBrief(false);
   if (v === 'marine') loadMarine(false);
   if (v === 'graphs') { loadForecast(false); setTimeout(paintGraphs, 30); }
-  if (v === 'alerts') loadFcaState();
+  if (v === 'alerts') loadPushState();
   else clearTimeout(CAM.timer);
   if (v === 'weather' || v === 'dash') { loadForecast(false); setTimeout(() => { fcPinSync(); if (v === 'dash' && FC) paintDash(); }, 30); }
   if (v === 'dash' || v === 'brief') loadValid(false);
