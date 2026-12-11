@@ -27,6 +27,18 @@ egress addresses with thousands of customers, so the worker kept hitting a
 250-per-12-hours quota that strangers had used up. That was the cause of months
 of alerts arriving hours late or not at all — not a bug in the alarm logic.
 
+The weather worker's pushes (the Daily Briefing, forecast warnings) had the
+same problem: on Dec 11, 2026 the morning briefing never came because ntfy
+refused Cloudflare all morning, and the worker gave up when the hour passed. So
+they now go out from the boat too. The worker queues each one in
+`weather/harvest-moon-outbox`; a thread in `guard.py` reads it every minute and
+sends from the boat's address, retrying until the message expires, and writes
+what happened back (`boat`). The worker is only the backup: it sends at once if
+the boat's sender has gone quiet (`guardRelayAt` in the heartbeat older than
+5 min), or after 15 min if the boat hasn't managed. It's a thread so that a slow
+ntfy or Firestore can never hold up the 10-second anchor check, and it leaves
+`push_health` (the anchor alarms' record) alone.
+
 ### The dead man's switch
 
 The boat-gone-dark alert is **not** sent by anything noticing the boat is quiet.
@@ -51,7 +63,7 @@ alert on a healthy boat every time.
 | `frame` | `frame.py` | e-ink display: photos / dashboard / info screen |
 | `sensors` | `sensors.py` | NMEA → Firebase telemetry + position + bow position |
 | `weather` | `weather.py` | NWS forecast, NOAA tides, sun/moon → Firebase |
-| `guard` | `guard.py` | fast anchor watcher + AIS + dead man's switch |
+| `guard` | `guard.py` | fast anchor watcher + AIS + dead man's switch + the weather worker's pushes |
 
 All three of `sensors`, `weather`, `guard` open their own read-only socket to
 the Vesper at `192.168.1.167:39150`. Multiple readers are fine.
@@ -83,11 +95,11 @@ you think you are; browsers add suffixes rather than overwriting:
 |---|---|---|
 | `vessels/` | sensors.py | GPS position, **bow position**, timestamp |
 | `telemetry/` | sensors.py | wind, depth, temp, speed, heading (mag + true) |
-| `weather/` | weather.py | forecast, tides (string **and** numbers), sun, moon |
+| `weather/` | weather.py, weather worker, guard | forecast, tides (string **and** numbers), sun, moon; `-outbox`: pushes waiting for the boat to send |
 | `alarms/` | watch.html | anchor, radius, every alert setting, snooze |
 | `state/` | worker + guard | shared alert latches |
 | `tracks/` | worker | swing track |
-| `health/` | worker + guard | heartbeats, push outcomes, ntfy quota |
+| `health/` | worker + guard | heartbeats (`guardRelayAt`: the outbox sender is alive), push outcomes, ntfy quota |
 | `ais/` | guard.py | nearby AIS targets |
 | `modes/` | frame.html | e-ink display mode |
 

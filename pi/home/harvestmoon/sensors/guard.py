@@ -17,6 +17,9 @@ Both read and write state/<vessel>, sharing the dragAlerted latch, so whichever
 one notices a drag first suppresses a duplicate from the other. Neither can be
 silenced by the other failing - that is the whole point of running two.
 
+It also sends the weather worker's pushes (the Daily Briefing and forecast
+warnings) from the boat's address: see OUTBOX below.
+
 AIS: the Vesper is a transponder, so !AIVDM sentences are already on the wire
 we are reading. This decodes position reports (types 1/2/3 Class A, 18/19
 Class B) and static reports (5, 24) for vessel names, then watches for anything
@@ -33,11 +36,12 @@ Environment (set in guard.service):
   TICK_SEC      evaluation interval   (default 10)
   CFG_SEC       config refresh        (default 30)
   BEAT_SEC      heartbeat + AIS write (default 60)
+  OUTBOX_SEC    weather outbox check  (default 60)
 
 Standard library only.
 """
 
-import os, sys, signal, socket, json, time, math, urllib.request
+import os, sys, signal, socket, json, time, math, threading, urllib.request, urllib.error
 from collections import deque
 
 # Firebase sign-in for writes (shared helper: ~/lib/fsauth.py, login file
@@ -70,6 +74,7 @@ NTFY_SERVER = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
 TICK_SEC    = int(os.environ.get("TICK_SEC", "10"))
 CFG_SEC     = int(os.environ.get("CFG_SEC", "30"))
 BEAT_SEC    = int(os.environ.get("BEAT_SEC", "60"))
+OUTBOX_SEC  = int(os.environ.get("OUTBOX_SEC", "60"))
 FRESH_SEC   = int(os.environ.get("FRESH_SEC", "45"))
 STALL_SEC   = int(os.environ.get("STALL_SEC", "90"))
 
@@ -488,6 +493,108 @@ def push(title, message, priority=4, tags="anchor"):
         print(f"push FAILED (retry next tick): {e}", flush=True)
         return False
 
+# ---------------------------------------------------------------- outbox
+# The weather worker's pushes - the Daily Briefing and forecast warnings -
+# sent from the boat. ntfy limits messages per internet address, and
+# Cloudflare's addresses are shared with thousands of strangers, so from the
+# worker they were often refused ("daily message quota reached") and the
+# morning briefing never came. Now the worker queues them in
+# weather/<vessel>-outbox ("msgs"); this thread sends each one from here,
+# retrying until it expires, and records what happened in the outbox's "boat"
+# field. The worker sends one itself only as a backup: if guardRelayAt in the
+# heartbeat goes stale (this thread, the guard or the Pi stopped), or if this
+# hasn't managed it within 15 minutes.
+# Its own thread, so a slow ntfy or Firestore can never hold up a drag alarm.
+# It doesn't touch push_health: that is the anchor alarms' record.
+OUTBOX_DOC = f"{VESSEL_ID}-outbox"
+relay_seen = [0.0]                      # last good read of the outbox
+_relay = {"boat": None, "dirty": False}  # what this thread has done (it alone writes "boat")
+
+def ntfy_send(title, message, priority=3, tags=""):
+    """(True, "") on a real 2xx, else (False, why) with ntfy's own reason."""
+    if not NTFY_TOPIC:
+        return False, "NTFY_TOPIC is not set on the Pi"
+    payload = {"topic": NTFY_TOPIC, "title": title, "message": message,
+               "priority": int(priority or 3),
+               "tags": [t.strip() for t in str(tags or "").split(",") if t.strip()]}
+    headers = {"Content-Type": "application/json"}
+    if NTFY_TOKEN: headers["Authorization"] = "Bearer " + NTFY_TOKEN
+    req = urllib.request.Request(NTFY_SERVER, data=json.dumps(payload).encode(),
+                                 method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return (True, "") if r.status < 300 else (False, f"ntfy -> {r.status}")
+    except urllib.error.HTTPError as e:
+        # {"code":42908,"http":429,"error":"limit reached: daily message quota reached"}
+        why = ""
+        try: why = str(json.loads(e.read(500).decode("utf-8", "ignore")).get("error") or "")
+        except Exception: pass
+        return False, f"ntfy -> {e.code}" + (f": {why[:120]}" if why else "")
+    except Exception as e:
+        return False, f"ntfy: {str(e)[:120]}"
+
+def _outbox_read():
+    """The outbox's fields, {} if there is none yet, None if it couldn't be read."""
+    try:
+        with urllib.request.urlopen(f"{FS}/weather/{OUTBOX_DOC}", timeout=10) as r:
+            return json.load(r).get("fields", {})
+    except urllib.error.HTTPError as e:
+        return {} if e.code == 404 else None
+    except Exception:
+        return None
+
+def _jfield(f, default):
+    try:
+        v = json.loads((f or {}).get("stringValue", ""))
+        return v if isinstance(v, type(default)) else default
+    except Exception:
+        return default
+
+def outbox_once(now_ms=None):
+    f = _outbox_read()
+    if f is None:
+        return
+    relay_seen[0] = time.time()
+    now_ms = now_ms or int(time.time() * 1000)
+    msgs = [m for m in _jfield(f.get("msgs"), []) if isinstance(m, dict) and m.get("id")]
+    cloud = _jfield(f.get("cloud"), {})
+    if _relay["boat"] is None:          # first read since starting: what we did before
+        _relay["boat"] = _jfield(f.get("boat"), {})
+    boat = _relay["boat"]
+    for m in msgs:
+        mid = m["id"]
+        b = boat.get(mid) or {}
+        if now_ms >= (m.get("until") or 0) or b.get("sentAt") or (cloud.get(mid) or {}).get("sentAt"):
+            continue
+        tries = int(b.get("tries") or 0)
+        # Try again after 2, 4, 6 ... minutes, then every 10.
+        if b.get("errAt") and now_ms - b["errAt"] < min(120 * tries, 600) * 1000 - 5000:
+            continue
+        ok, why = ntfy_send(m.get("title", ""), m.get("message", ""), m.get("priority", 3), m.get("tags", ""))
+        if ok:
+            boat[mid] = {"sentAt": now_ms, "tries": tries + 1}
+            print(f"outbox: sent {mid}", flush=True)
+        else:
+            boat[mid] = {"tries": tries + 1, "err": why, "errAt": now_ms}
+            print(f"outbox: {mid} not sent ({why}) - will try again", flush=True)
+        _relay["dirty"] = True
+    ids = {m["id"] for m in msgs}
+    for k in [k for k in boat if k not in ids]:
+        del boat[k]; _relay["dirty"] = True
+    # A failed write is tried again next time; what was sent is remembered here
+    # meanwhile, so nothing goes out twice.
+    if _relay["dirty"] and fs_patch("weather", OUTBOX_DOC,
+                                    {"boat": {"stringValue": json.dumps(boat, separators=(",", ":"))}}):
+        _relay["dirty"] = False
+
+def outbox_loop():
+    while True:
+        try:
+            outbox_once()
+        except Exception as e:
+            print(f"outbox error: {e}", flush=True)
+        time.sleep(OUTBOX_SEC)
+
 # ---------------------------------------------------------------- state
 cfg = dict(DEFAULTS)
 cfg_extra = {"armed": False, "anchorLat": None, "anchorLon": None, "snoozeUntil": 0}
@@ -623,6 +730,8 @@ def check_quota():
 
 def write_heartbeat():
     fields = {"guardLastRun": {"integerValue": str(int(time.time() * 1000))}}
+    if relay_seen[0]:   # the outbox sender is alive (the weather worker's backup waits on this)
+        fields["guardRelayAt"] = {"integerValue": str(int(relay_seen[0] * 1000))}
     if push_health["ok"] is True:
         fields["guardLastPushOkTs"] = {"integerValue": str(int(time.time() * 1000))}
     if push_health["ok"] is False:
@@ -890,6 +999,7 @@ def run():
     print(f"guard: {XB_HOST}:{XB_PORT} -> {PROJECT_ID}/{VESSEL_ID}, tick {TICK_SEC}s", flush=True)
     if not NTFY_TOPIC:
         print("WARNING: NTFY_TOPIC is empty - no alert can be sent", flush=True)
+    threading.Thread(target=outbox_loop, name="outbox", daemon=True).start()
     last_tick = last_cfg = last_beat = 0.0
     last_deadman = 0.0
     last_quota = 0.0
