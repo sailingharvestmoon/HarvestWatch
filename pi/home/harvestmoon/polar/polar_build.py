@@ -5,7 +5,8 @@ Harvest Moon polar builder.
 Reads the CSVs written by polar_logger.py and produces a polar. The work is
 mostly in deciding what to throw away:
 
-  * motoring rows go
+  * motoring rows go - the switch's, the motoring found in the data, and any
+    stretch marked Motoring in the app (and a stretch marked Sailing comes back)
   * anything not in steady state goes, because a boat accelerating out of a
     tack is not evidence about how fast she sails
   * what survives is binned by true wind speed and angle, and each cell takes
@@ -20,6 +21,11 @@ tack, she isn't; the masthead unit is rotated.
     python3 polar_build.py --percentile 70         # honest passage-planning
     python3 polar_build.py --json polar.json       # also a JSON copy (the logger
                                                    # uploads it for the app's router)
+    python3 polar_build.py --drive polar_drive.json  # sailing/motoring for the logbook
+
+Sailing or motoring, minute by minute, is decided here once and used twice:
+by the polar, and by the logbook (logbook.py corrects each trip's sailing and
+motoring time from the --drive file, where this differs from the switch).
 """
 
 import argparse
@@ -82,14 +88,15 @@ def minute_key(t):
     return time.strftime("%Y-%m-%dT%H:%M", time.gmtime(t))
 
 
-def read_log(path, drop=None, rows=True):
+def read_log(path, drop=None, rows=True, force=None):
     """One daily log file, read once, row by row (nothing big kept):
        mins  {minute: [n, stw sum, n, sog sum, n, tws sum, n, |twa| sum, n,
                |heel| sum, n, motoring rows, log-zero rows, moving rows]}
        aws   [readings, readings over 60 kn]
        cols  the sailing rows - state Sailing, engine off, every value there,
              minute not in `drop` - as parallel lists for segments(), or
-             None when rows=False."""
+             None when rows=False. Minutes in `force` (marked Sailing in the
+             app where the switch said Motoring) count as sailing rows too."""
     mins, aws = {}, [0, 0]
     cols = {k: [] for k in ("t", "stw", "twa", "tws", "awa", "aws", "hdg")} if rows else None
     nan = float("nan")
@@ -123,7 +130,7 @@ def read_log(path, drop=None, rows=True):
                 aws[0] += 1
                 if w > 60:
                     aws[1] += 1
-            if not rows or mot or st != "sailing" or (drop and k in drop):
+            if not rows or (drop and k in drop) or ((mot or st != "sailing") and not (force and k in force)):
                 continue
             awa = fnum(r.get("awa"))
             if None in (stw, twa, tws, awa, w):
@@ -448,27 +455,35 @@ def in_ranges(key, ranges):
     return any(a <= key <= b for a, b in ranges)
 
 
-def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None):
+def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None, motor=()):
     """Every logged minute (M: minute aggregates from read_log, all days),
-       averaged, with a flag saying what it counts as:
-         s  sailing - goes into the polar        u  ... and was a steady minute used
-         m  motoring (the frame's button or the engine's rpm)
+       averaged, with three calls on it.
+
+       g, the Pi's own call, before any choice made in the app:
+         m  motoring by the switch (the frame's button, the app, or the engine's rpm)
+         z  the speed log read zero while she was moving
+         r  not moving: at anchor or moored with the state left on Sailing
+            (under 0.6 kn both over the ground and through the water)
          a  motoring found in the data: pointing higher than she can sail
             (true wind angle under 38 deg) or faster than she can sail in that
             wind (35% and 1.2 kn over the design polar, under 14 kn of wind);
             three minutes or more, gaps of up to four minutes joined
-         z  the speed log read zero while she was moving
-         r  not moving: at anchor or moored with the state left on Sailing
-            (under 0.6 kn both over the ground and through the water)
-         c  cut in the app            x  the whole day left out in the app
-       'keeps' (also from the app) clear an 'a'. raw: {day: [aws readings,
-       over 60 kn]}. Returns (minutes, days)."""
+         s  sailing
+       d, how she was driven - what the logbook counts: g, except
+         y  marked Motoring in the app ('motor')
+         k  marked Sailing in the app ('keeps') over an m or an a
+       f, what the polar makes of it:
+         x  the whole day left out in the app      c  cut in the app
+         otherwise d, with k as s; u is added later for the steady minutes used.
+       Days left out and cuts are the polar's business only: they don't change
+       sailing or motoring. raw: {day: [aws readings, over 60 kn]}.
+       Returns (minutes, days)."""
     keys = sorted(k for k in M if _KEY_OK(k))
     V = []
     for k in keys:
         a = M[k]
         avg = lambda i: a[i] / a[i + 1] if a[i + 1] else None
-        V.append({"k": k, "t": minute_epoch(k),
+        V.append({"k": k, "t": minute_epoch(k), "n": a[0], "nm": a[11],
                   "stw": avg(1), "sog": avg(3), "tws": avg(5), "twa": avg(7), "heel": avg(9),
                   "mot": a[11] * 2 >= a[0], "zero": a[13] >= 10 and a[12] * 2 >= a[13]})
     # motoring found in the data
@@ -507,8 +522,9 @@ def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None):
     for v, auto in zip(V, A):
         k = v["k"]
         still = (v["sog"] is not None and v["sog"] < 0.6) and (v["stw"] is None or v["stw"] < 0.6)
-        v["f"] = ("x" if k[:10] in exclude else "c" if in_ranges(k, cuts) else "m" if v["mot"]
-                  else "z" if v["zero"] else "r" if still else "a" if auto and not in_ranges(k, keeps) else "s")
+        g = v["g"] = "m" if v["mot"] else "z" if v["zero"] else "r" if still else "a" if auto else "s"
+        d = v["d"] = "y" if in_ranges(k, motor) else "k" if g in "ma" and in_ranges(k, keeps) else g
+        v["f"] = "x" if k[:10] in exclude else "c" if in_ranges(k, cuts) else "s" if d == "k" else d
     mins = {v["k"]: v for v in V}
     by_day = {}
     for v in V:
@@ -516,7 +532,8 @@ def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None):
     days = []
     for day in sorted(by_day):
         L = by_day[day]
-        cnt = {f: sum(1 for v in L if v["f"] == f) for f in "smazcxr"}
+        cnt = {f: sum(1 for v in L if v["d"] == f) for f in "smazrky"}
+        cnt["c"] = sum(1 for v in L if v["f"] == "c")
         moving = [v for v in L if v["sog"] is not None and v["sog"] > 2]
         flags = []
         zero = sum(1 for v in moving if v["zero"])
@@ -534,9 +551,12 @@ def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None):
         rd = raw.get(day, [0, 0])
         if rd[0] >= 300 and rd[1] > 0.01 * rd[0]:
             flags.append("Apparent wind over 60 kn in {:.1f}% of readings: sensor glitches.".format(100.0 * rd[1] / rd[0]))
-        days.append({"day": day, "sail_h": round(cnt["s"] / 60.0, 1), "motor_h": round(cnt["m"] / 60.0, 1),
-                     "auto_h": round(cnt["a"] / 60.0, 1), "cut_h": round(cnt["c"] / 60.0, 1), "zero_h": round(cnt["z"] / 60.0, 1),
-                     "still_h": round(cnt["r"] / 60.0, 1),
+        # sail_h, motor_h, auto_h, you_h: how she was driven, days left out and cuts
+        # included (what the logbook counts); cut_h: the polar's cuts
+        h = lambda m: round(m / 60.0, 2)
+        days.append({"day": day, "sail_h": h(cnt["s"] + cnt["k"] + cnt["z"]), "motor_h": h(cnt["m"]),
+                     "auto_h": h(cnt["a"]), "you_h": h(cnt["y"]), "kept_h": h(cnt["k"]),
+                     "cut_h": h(cnt["c"]), "zero_h": h(cnt["z"]), "still_h": h(cnt["r"]),
                      "logged_h": round(len(L) / 60.0, 1), "ratio": round(ratio, 3) if ratio else None,
                      "tws_med": round(statistics.median(tws), 1) if tws else None, "tws_top": round(top, 1) if top else None,
                      "flags": flags, "excluded": day in exclude, "before": bool(learn_from and day < learn_from)})
@@ -555,11 +575,31 @@ def write_days(mins, days, folder):
         d = {"day": day, "start": L[0]["t"], "t": [(v["t"] - L[0]["t"]) // 60 for v in L],
              "stw": [r1(v["stw"]) for v in L], "sog": [r1(v["sog"]) for v in L], "tws": [r1(v["tws"]) for v in L],
              "twa": [None if v["twa"] is None else round(v["twa"]) for v in L], "heel": [r1(v["heel"]) for v in L],
-             "f": "".join(v["f"] for v in L)}
+             # f: the polar's flag per minute; g: the Pi's own call, before the app's
+             # choices, so the app can show a change before it's saved
+             "f": "".join(v["f"] for v in L), "g": "".join(v["g"] for v in L)}
         tmp = os.path.join(folder, day + ".json.tmp")
         with open(tmp, "w") as fh:
             json.dump(d, fh, separators=(",", ":"))
         os.replace(tmp, os.path.join(folder, day + ".json"))
+
+
+def write_drive(mins, path):
+    """For the logbook: every minute where how she was driven differs from what
+    the switch logged, {minute (UTC): ["m" or "s", seconds the switch had the
+    other way]} - motoring found in the data or marked in the app, and sailing
+    marked in the app where the switch said motoring."""
+    fix = {}
+    for k, v in mins.items():
+        d = v["d"]
+        if d in "ya":
+            n = v["n"] - v["nm"]                # seconds the switch called sailing
+            if n > 0:
+                fix[k] = ["m", n]
+        elif d == "k" and v["nm"] > 0:          # seconds the switch called motoring
+            fix[k] = ["s", v["nm"]]
+    write_json(path, {"v": 1, "fix": dict(sorted(fix.items()))})
+    return fix
 
 
 def write_json(path, obj):
@@ -594,20 +634,23 @@ def main():
                    help="rebuild using the solved offset instead of just reporting it")
     p.add_argument("--json", help="also write the table as JSON here (for the app)")
     p.add_argument("--exclude", default="", help="days to leave out, YYYY-MM-DD,YYYY-MM-DD (picked in the app)")
-    p.add_argument("--cfg", help="the app's choices as JSON: {exclude: [day], cuts: [[from, to]], keeps: [[from, to]]}, minutes as YYYY-MM-DDTHH:MM UTC")
+    p.add_argument("--cfg", help="the app's choices as JSON: {exclude: [day], cuts: [[from, to]], keeps: [[from, to]] (marked Sailing), "
+                                 "motor: [[from, to]] (marked Motoring)}, minutes as YYYY-MM-DDTHH:MM UTC")
+    p.add_argument("--drive", help="write, for the logbook, the minutes where sailing or motoring differs from the switch")
     p.add_argument("--days-dir", help="write each day's minute-by-minute timeline here (for the app)")
     p.add_argument("--cache", help="keep each day's results here so a rebuild only reads days that changed")
     p.add_argument("--learn-from", help="YYYY-MM-DD: learn only from this day on (e.g. a new propeller); "
                                         "earlier days still get their timelines but aren't used")
     args = p.parse_args()
     exclude = set(d.strip() for d in args.exclude.split(",") if d.strip())
-    cuts, keeps = [], []
+    cuts, keeps, motor = [], [], []
     if args.cfg and os.path.exists(args.cfg):
         with open(args.cfg) as fh:
             c = json.load(fh)
         exclude |= set(c.get("exclude") or [])
         cuts = [tuple(x) for x in c.get("cuts") or [] if len(x) == 2]
         keeps = [tuple(x) for x in c.get("keeps") or [] if len(x) == 2]
+        motor = [tuple(x) for x in c.get("motor") or [] if len(x) == 2]
 
     dflt = {"waves": (6.0, 2.0, 0.4, 6.0), "strict": (5.0, 1.5, 0.25, 5.0)}[args.steady]
     gates = {"mode": args.steady,
@@ -620,6 +663,8 @@ def main():
         print("No logs in {}. Nothing to build.".format(args.log_dir))
         if args.json:
             write_json(args.json, {"hours": 0, "status": "No sailing logged yet."})
+        if args.drive:
+            write_json(args.drive, {"v": 1, "fix": {}})
         return 1
     # A file's results are kept (args.cache) with its size and time; only new
     # or changed files are read again, and a file's steady minutes only when
@@ -661,12 +706,17 @@ def main():
         rd = raw.setdefault(os.path.basename(path)[6:16], [0, 0])
         rd[0] += c["aws"][0]
         rd[1] += c["aws"][1]
-    mins, days = classify(M, raw, exclude, cuts, keeps, args.learn_from)
+    mins, days = classify(M, raw, exclude, cuts, keeps, args.learn_from, motor)
+    if args.drive:                                       # first, so the logbook has it even if the polar can't be built
+        fix = write_drive(mins, args.drive)
+        print("For the logbook: {} minutes differ from the switch ({} now motoring, {} now sailing).".format(
+            len(fix), sum(1 for x in fix.values() if x[0] == "m"), sum(1 for x in fix.values() if x[0] == "s")))
     if args.learn_from:
         print("Learning from {} on; earlier days are kept for their timelines only.".format(args.learn_from))
-    drop = set(k for k, v in mins.items() if v["f"] in "xcmazr")
-    print("{} minutes logged; left out: {} motoring (button or rpm), {} motoring found in the data, {} log reading zero, {} not moving, {} cut, {} on days left out.".format(
-        len(mins), *[sum(1 for v in mins.values() if v["f"] == f) for f in "mazrcx"]))
+    drop = set(k for k, v in mins.items() if v["f"] in "xcymazr")
+    force = set(k for k, v in mins.items() if v["f"] == "s" and v["mot"])    # marked Sailing over the switch's motoring
+    print("{} minutes logged; left out: {} motoring (button or rpm), {} motoring found in the data, {} marked motoring, {} log reading zero, {} not moving, {} cut, {} on days left out; {} marked sailing.".format(
+        len(mins), *[sum(1 for v in mins.values() if v["f"] == f) for f in "mayzrcx"], sum(1 for v in mins.values() if v["d"] == "k")))
     import hashlib
     segs, nrows = [], 0
     for path in paths:                                   # pass 2: steady minutes, a file at a time
@@ -674,11 +724,12 @@ def main():
         if c is None or (args.learn_from and os.path.basename(path)[6:16] < args.learn_from):
             continue
         mine = sorted(k for k in c["mins"] if k in drop)
-        h = hashlib.sha1((gkey + ",".join(mine)).encode()).hexdigest()[:16]
+        mine_f = sorted(k for k in c["mins"] if k in force)
+        h = hashlib.sha1((gkey + ",".join(mine) + "+" + ",".join(mine_f)).encode()).hexdigest()[:16]
         got = c["segs"].get(h)
         if got is None:
             try:
-                _, _, cols = read_log(path, drop=set(mine))
+                _, _, cols = read_log(path, drop=set(mine), force=set(mine_f))
                 got = {"n": len(cols["t"]), "segs": segments(cols, args.window, gates)}
             except Exception as exc:
                 print("Skipped {} (steady minutes): {!r}".format(os.path.basename(path), exc))
@@ -748,7 +799,7 @@ def main():
                "first": os.path.basename(paths[0])[6:16], "last": os.path.basename(paths[-1])[6:16],
                "days": days, "excluded": sorted(exclude), "steady": args.steady, "learn_from": args.learn_from,
                "until": args.until,
-               "cuts": len(cuts), "keeps": len(keeps),
+               "cuts": len(cuts), "keeps": len(keeps), "motor": len(motor),
                # steady minutes on each tack (twa >= 0 is one, < 0 the other): the
                # port/starboard check means little when one tack has most of them
                "tacks": [sum(1 for s_ in segs if s_["tack"] > 0), sum(1 for s_ in segs if s_["tack"] < 0)]}

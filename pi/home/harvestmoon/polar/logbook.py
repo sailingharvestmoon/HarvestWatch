@@ -24,19 +24,32 @@ average of true wind), strongest gust (5 seconds), average wind and the
 direction it came from, most heel, and the track: a point about every 20 s
 once she has moved 25 m, with speed, wind and sail/motor.
 
+SAILING OR MOTORING is first logged from the switch (the frame's buttons, the
+app, the engine's rpm). After every polar build the polar data has its say
+(polar_build.py --drive -> polar_drive.json): motoring it found (pointing too
+high, or too fast to be sailing), and any stretch marked Motoring or Sailing
+on the app's polar timeline. Each finished trip's sailing and motoring time
+and its track's colours follow that; the switch's own figures are kept as
+sail_s0 / motor_s0, and the files here stay as logged, so taking a mark away
+in the app puts them back. One place to put it right - the polar timeline -
+and both the polar and the logbook follow.
+
 Files, in ~/logbook:
   state.json          the trip under way and the resting spot (every minute)
   trips.json          every finished trip's summary, newest first
-  tracks/<id>.jsonl   each trip's full track, one point per line
+  tracks/<id>.jsonl   each trip's full track, one point per line, as logged
 
 For the app (from a background thread, retried until it goes - offshore
 there's often no internet for days):
   logbook/<vessel>         {data: JSON {at, current, trips: [summary, ...]}}
   logtrack/<vessel>-<id>   {data: JSON {summary..., track: [[t, lat, lon, sog, tws, twd, m], ...]}}
   (m: 0 sailing, 1 motoring, 2 state not set). Tracks are thinned to at most
-  UP_POINTS points for the app; the full ones stay here.
+  UP_POINTS points for the app; the full ones stay here. Both carry the
+  polar data's sailing and motoring, not only the switch's.
 """
 
+import bisect
+import hashlib
 import json
 import math
 import os
@@ -85,6 +98,11 @@ def hav(a, b):
 
 def log(msg):
     print("[logbook] " + msg, file=sys.stderr, flush=True)
+
+
+def minute_key(t):
+    """The polar data's minute, 'YYYY-MM-DDTHH:MM' (UTC)."""
+    return time.strftime("%Y-%m-%dT%H:%M", time.gmtime(t))
 
 
 def save_json(path, obj):
@@ -177,7 +195,7 @@ def thin(track, n):
 
 
 class Logbook:
-    def __init__(self, folder="~/logbook", upload=True, on_trip_end=None, on_trip_start=None):
+    def __init__(self, folder="~/logbook", upload=True, on_trip_end=None, on_trip_start=None, drive=None):
         self.dir = os.path.expanduser(folder)
         self.tdir = os.path.join(self.dir, "tracks")
         os.makedirs(self.tdir, exist_ok=True)
@@ -204,6 +222,9 @@ class Logbook:
         except (OSError, ValueError):
             pass
         self._load_state()
+        self.drive_path = drive               # polar_drive.json (polar_sync), or None
+        self.fix, self.fix_keys = {}, []
+        self.load_drive()
         self.upload = upload
         self.next_up, self.backoff, self.last_cur_up = 0.0, 60.0, 0.0
         self.stop = threading.Event()
@@ -442,6 +463,7 @@ class Logbook:
         os.replace(tmp, path)
         summ = self.summary(t, t1, b, len(track))
         summ["why"] = why
+        self._drive_one(summ)                 # a polar build during the trip may already cover some of it
         self.trips = [x for x in self.trips if x.get("id") != t["id"]]
         self.trips.insert(0, summ)
         save_json(os.path.join(self.dir, "trips.json"), self.trips)
@@ -453,6 +475,77 @@ class Logbook:
                 self.on_trip_end(summ)
             except Exception as exc:
                 log("after-trip hook: {!r}".format(exc))
+
+    # ---- sailing or motoring, as the polar data has it ---------------------
+    def load_drive(self):
+        """Re-read polar_drive.json and correct every finished trip from it.
+        polar_sync calls this after each build; a missing or half-written file
+        leaves things as they are."""
+        if not self.drive_path:
+            return
+        try:
+            with open(self.drive_path) as fh:
+                fix = json.load(fh).get("fix") or {}
+        except (OSError, ValueError, AttributeError):
+            return
+        with self.lock:
+            self.fix, self.fix_keys = fix, sorted(fix)
+            changed = []
+            for x in self.trips:
+                try:
+                    if x.get("id") and self._drive_one(x):
+                        changed.append(x["id"])
+                except Exception as exc:          # one odd record mustn't stop the rest (or the logbook)
+                    log("trip {}: polar data not applied: {!r}".format(x.get("id"), exc))
+            if changed:
+                save_json(os.path.join(self.dir, "trips.json"), self.trips)
+                self._mark("index", *changed)
+                self._save(force=True)
+                log("sailing and motoring updated from the polar data on {} trip{}".format(
+                    len(changed), "" if len(changed) == 1 else "s"))
+
+    def _drive_one(self, summ):
+        """One finished trip's sailing and motoring time with the polar data's
+        corrections applied (seconds moved between the two; the total stays
+        what was logged). Returns True if anything changed."""
+        if not summ.get("t0") or not summ.get("t1"):
+            return False
+        s0 = summ.get("sail_s0", summ.get("sail_s") or 0)
+        m0 = summ.get("motor_s0", summ.get("motor_s") or 0)
+        keys, fix = self.fix_keys, self.fix
+        i = bisect.bisect_left(keys, minute_key(summ["t0"]))
+        j = bisect.bisect_right(keys, minute_key(summ["t1"]))
+        to_m = to_s = 0
+        h = hashlib.sha1()
+        for k in keys[i:j]:
+            d, n = fix[k][0], int(fix[k][1])
+            if d == "m":
+                to_m += n
+            else:
+                to_s += n
+            h.update("{}{}{}".format(k, d, n).encode())
+        was = (summ.get("sail_s"), summ.get("motor_s"), summ.get("fx"))
+        if to_m or to_s:
+            tot = s0 + m0
+            m = min(tot, max(0, m0 + to_m - to_s))
+            summ.update(sail_s=int(tot - m), motor_s=int(m), sail_s0=int(s0), motor_s0=int(m0), fx=h.hexdigest()[:10])
+        else:
+            summ["sail_s"], summ["motor_s"] = int(s0), int(m0)
+            for k in ("sail_s0", "motor_s0", "fx"):
+                summ.pop(k, None)
+        return was != (summ.get("sail_s"), summ.get("motor_s"), summ.get("fx"))
+
+    def drive_track(self, track):
+        """A finished trip's track with each point's sailing/motoring as the
+        polar data has it (points with the state not set are left alone)."""
+        fix = self.fix
+        if fix:
+            for p in track:
+                if len(p) > 6 and p[6] in (0, 1):
+                    f = fix.get(minute_key(p[0]))
+                    if f:
+                        p[6] = 1 if f[0] == "m" else 0
+        return track
 
     def current(self, now=None):
         """The trip under way as a summary (None when resting)."""
@@ -498,6 +591,8 @@ class Logbook:
         for key, gen, path, data, summ in jobs:
             if data is None:
                 track = self.read_track(key, until=None if summ.get("open") else summ["t1"])
+                if not summ.get("open"):
+                    self.drive_track(track)
                 summ["pts"] = len(track)
                 summ["track"] = thin(track, UP_POINTS)
                 data = json.dumps(summ, separators=(",", ":"))

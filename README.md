@@ -52,7 +52,7 @@ Michael DataHub Files/
 What each service does:
 
 - **sensors** — reads the Vesper (192.168.1.167:39150) and posts wind/depth/temp/speed/heading to `telemetry/`, and GPS + bow position to `vessels/` every 60 s.
-- **guard** — the main anchor watcher (every 10 s): drag, swing, wind/gust, lying off the wind, AIS; sends ntfy alerts from the boat; runs the dead-man's-switch offline alert.
+- **guard** — the main anchor watcher (every 10 s): drag, swing, wind/gust, lying off the wind, AIS; sends ntfy alerts from the boat; runs the dead-man's-switch offline alert. Also sends the weather worker's pushes (Daily Briefing, forecast warnings) from the boat: it checks `weather/harvest-moon-outbox` every minute (see *Pushes from the weather worker* below).
 - **weather** — NWS forecast/obs, NOAA tides, sun/moon → `weather/` every 30 min; the seven model forecasts (ECMWF, GFS, UKMO, ICON, NAM, HRRR, AIFS, plus waves) from Open-Meteo → `weather/harvest-moon-forecast` every hour, or within a minute when the app's ↻ Refresh asks.
 - **wxgrid** — pulls forecast map grids (~225 points) for the area the app's Maps view is showing, for just the models on screen, and keeps them fresh every 6 h while someone has looked in the last 2 days → `weather/harvest-moon-grid-<model>`. The app asks for a new area via `weather/harvest-moon-gridview` when you pan or zoom off the data. Each new area costs ~225 of Open-Meteo's 10,000 free daily calls per model shown.
 - **frame** — drives the e-ink display (photos / dashboard / info screen), mode set from the app's Boat tab. Its side buttons set the boat state for the polar logger: A Sailing, B Motoring, C Anchored, D Redraw (saved in `/var/lib/harvest-moon/boat_state.json`; shown top right on the dashboard). The state can also be set from the app's Instruments tab, and switches itself when she moves off or stays put (`polar/boatstate.py`); the newest change wins.
@@ -100,13 +100,15 @@ because Cloudflare's build settings point at it.
 | Alerts | every alert (Off / Ready / Active / Snoozed / Triggered), snooze, watcher health |
 | Instruments | also the Sailing / Motoring / Anchored switch (for the polar, logbook and cabin display) |
 | Weather | Dashboard, Daily Briefing, forecast Tables (6 models, with each model's run time), Graphs, **Maps** (wind / gust / CAPE / rain / cloud / isobars / temp / waves / currents / sea temp per model, split-screen compare, observations, lightning, Bahamas radar), Fronts, Passage planning and routing, Marine forecast (NWS zones and the Bahamas Department of Meteorology), Validation |
-| Boat | **logbook** (below), polar (learned from the logs; check and trim the data day by day), deck camera, cabin display mode, boat setup, phone settings, backup GPS |
+| Boat | **logbook** (below), polar (learned from the logs; check the data day by day and mark what was sailing or motoring), deck camera, cabin display mode, boat setup, phone settings, backup GPS |
 
 **The logbook** (Boat tab → Open the logbook) is every voyage in one list, so nothing needs logging in SailTies any more:
 
 - **Harvest Moon's own trips**, logged under her model, Island Packet 380, and written by the Pi by itself (`pi/home/harvestmoon/polar/logbook.py` → `logbook/harvest-moon`, tracks in `logtrack/`), from 29 Nov 2026.
 - **The SailTies history**, 78 voyages from Aug 2025 to 27 Nov 2026 (Island Packet 380 — Harvest Moon herself — Dufour 44.3, J80 and Beneteau 331): `netlify/logbook-sailties.json`, from the SailTies resume export of 4 Dec 2026. Distances, times, night hours, roles and sign-offs are SailTies' figures. The export has no tracks, so each voyage's start and finish (`a`, `b`) were placed from their names by hand and are only roughly right; fix any in that file.
 - **Other boats, by hand**, and any change to a voyage (name, boat, role, crew, notes, hidden): ＋ Add / Edit, saved to `logbook/harvest-moon-edits` (needs the phone signed in).
+
+**Sailing or motoring, put right in one place.** The switch (cabin display buttons, the app, the engine's rpm) is only the first word. The polar's timeline (Boat → polar → Check the data → a day, or a trip's *Sailing or motoring, minute by minute*) shows every minute as sailing or motoring: the switch's call, motoring the Pi found in the data (pointing too high, or faster than she can sail in that wind), and any stretch you mark there as **Motoring** or **Sailing**. The polar and the logbook both follow it: after each rebuild the Pi moves each trip's time between sailing and motoring and recolours its track (`polar_build.py --drive` → `polar_drive.json` → `logbook.py`). The trip page says when that has happened and what the switch had; the files on the Pi stay as logged, so undoing a mark puts it back. **Cut out** and switching a day off are for the polar only (bad data, a dinghy in tow) and don't change sailing or motoring.
 
 Search (places, boats, crew, notes), filters (year, boat, waters, role, 60+ nm passages, overnight, source), a miles-by-month chart (tap a month to see only it), a map of every voyage, and a résumé like SailTies' (experience, boats, countries, the five qualifying passages). Export the filtered list as CSV; each of the boat's own trips as GPX.
 A SailTies voyage on a day the boat also logged herself (same day, similar distance) is left out so nothing counts twice. Night hours for the boat's own trips are worked out in the app (sun below the horizon while under way). The waters each voyage is put in come from boxes in `LB_AREAS` in `index.html`: add one when she sails somewhere new.
@@ -152,7 +154,21 @@ position, so it keeps working with the boat shut down. Deployed by Cloudflare Wo
 Kept separate from the anchor watcher so weather can never slow an alarm.
 Outside NWS land (the Bahamas, the Caribbean, well offshore: anywhere NWS's nearest town is more than 60 km from the boat, `NWS_MAX_KM`), the "Now" summary and 3-day forecast come from Open-Meteo at the boat, and the place name from OpenStreetMap (Nominatim, asked again only after the boat moves 5 nm; position shown if it has no name). Tides stay NOAA, which still covers some Bahamas stations (e.g. Pelican Harbor, Abaco).
 Secrets (Cloudflare dashboard → the worker → Settings → Variables and Secrets, type **Secret**): `FB_EMAIL`, `FB_PASSWORD`
-— the boat systems Firebase login, so its writes pass the locked database rules.
+— the boat systems Firebase login, so its writes pass the locked database rules. `NTFY_TOPIC`, `NTFY_TOKEN` — for
+its backup sends (below).
+
+**Pushes from the weather worker.** The Daily Briefing and the forecast warnings are worked out here, but **sent
+from the boat**: ntfy limits messages per internet address, and Cloudflare's addresses are shared with thousands of
+strangers, so ntfy often refused them ("daily message quota reached", 429), the way it used to refuse the anchor
+alarms. The worker queues each push in `weather/harvest-moon-outbox`; `guard` on the Pi sends it from the boat's
+address and retries (2, 4, 6 … then every 10 min) until it expires: the briefing 4 h after it's queued, a warning
+when the event starts (12 h at most). The worker sends one itself only as a backup: at once if the Pi's sender has
+gone quiet (`guardRelayAt` in `health/harvest-moon` more than 5 min old: guard stopped, Pi off, no internet
+aboard), or if the boat hasn't got it out within 15 min. The briefing is queued at the hour set in the app; if the
+briefing is more than 6 h old (the forecast failing) it waits for a fresh one, up to 4 h past the hour. What
+happened to the last one shows in the app: Alerts → Daily briefing / Forecast warnings ("Sent 2h ago from the boat",
+"Still trying, last try 3m ago: ntfy -> 429 …"). Test: `?run=briefing` queues today's briefing as a test push
+(expires in an hour); `?run=outbox` runs the backup check now.
 
 **Data feed:** `https://harvest-weather.<your-subdomain>.workers.dev/data` returns everything the app knows as one
 plain JSON document — position, instruments, weather/tides/sun/moon, the 7-model forecast, anchor watch, AIS, swing
@@ -190,7 +206,7 @@ anyone may set `requestAt` / `liveRequestAt` / `liveWatchAt` on `camera/harvest-
 |---|---|---|
 | `vessels/` | sensors | GPS + bow position |
 | `telemetry/` | sensors | wind, depth, temp, speed, heading |
-| `weather/` | weather, wxgrid, app | forecast, tides, sun/moon; `harvest-moon-forecast` = model table; `harvest-moon-grid-*` = map grids; `harvest-moon-places` = saved forecast locations and the one in use; `harvest-moon-gridview` = the map area the app wants |
+| `weather/` | weather, wxgrid, app, guard | forecast, tides, sun/moon; `harvest-moon-forecast` = model table; `harvest-moon-grid-*` = map grids; `harvest-moon-places` = saved forecast locations and the one in use; `harvest-moon-gridview` = the map area the app wants; `harvest-moon-outbox` = pushes waiting to go out (`msgs` and `cloud` by the weather worker, `boat` by guard) |
 | `alarms/` | Harvest Watch | anchor, radius, every alert setting, snooze, app preferences (`ui*`, `fc*`) |
 | `state/` | worker + guard | shared alert latches |
 | `tracks/` | worker | swing track |

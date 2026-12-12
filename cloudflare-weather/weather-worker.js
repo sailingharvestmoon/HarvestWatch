@@ -11,9 +11,12 @@
 //   every hour    7-model point forecast -> weather/<vessel>-forecast
 //                 + what each model said for this hour and a day ahead ->
 //                   weather/<vessel>-fchist (for Validation in the app)
-//                 + forecast warnings pushed to ntfy (see FORECAST WARNINGS)
+//                 + forecast warnings (see FORECAST WARNINGS)
 //                 + the Daily Briefing, written from the forecast ->
 //                   weather/<vessel>-briefing (pushed once a day if asked)
+//                 Both are pushed by the Pi, from the boat's own address:
+//                 this worker queues them in weather/<vessel>-outbox and
+//                 sends one itself only as a backup (see PUSHES)
 //   every 5 min   the boat's measured true wind, averaged by the hour ->
 //                 weather/<vessel>-obs (Validation)
 //   every 20 min  NOAA buoys and airport weather (METARs) near the boat ->
@@ -42,9 +45,11 @@
 // Secrets (Cloudflare dashboard, type "Secret"): FB_EMAIL, FB_PASSWORD - the boat
 //   systems Firebase login, so writes pass the locked database rules (FIREBASE SIGN-IN)
 //   NTFY_TOPIC, NTFY_TOKEN (and NTFY_SERVER if not ntfy.sh) - the same values
-//   as the anchor watcher's, for the forecast warnings. Without them the
-//   warnings are worked out but not sent (shown in the app's alert page).
+//   as the anchor watcher's, for the backup sends. Without them only the Pi
+//   sends the briefing and the warnings (shown in the app's alert pages).
 // Manual:  https://<worker-url>/?run=now | ?run=forecast | ?run=fronts | ?run=wx | ?status=1
+//          ?run=briefing queues today's briefing as a test push (expires in an hour)
+//          ?run=outbox  the backup sender's check, run now
 // Data:    https://<worker-url>/data  - everything the app knows, as plain JSON
 //          (?only=position,instruments,... to pick sections, ?pretty=1 to indent)
 
@@ -95,6 +100,7 @@ export default {
       if (u.searchParams.get('run') === 'marine') return json(await jobMarine(e, await getState(e)));
       if (u.searchParams.get('run') === 'bahamas') return json(await jobBahamas(e, await getState(e)));
       if (u.searchParams.get('run') === 'briefing') return json(await briefPush(e, await getState(e), true));
+      if (u.searchParams.get('run') === 'outbox') return json(await outboxTick(e));
       if (u.searchParams.get('run') === 'fronts') return json(await jobFronts(e, await getState(e)));
       if (u.searchParams.get('run') === 'wx') return json(await jobWx(e, await getState(e)));
       const st = await getState(e);
@@ -251,6 +257,7 @@ async function getState(e) {
            place: parse(str(f.place), null), pressSrc: str(f.pressSrc),
            lastObs: num(f.lastObs) || 0, fcAlert: parse(str(f.fcAlert), {}),
            lastStations: num(f.lastStations) || 0, lastMarine: num(f.lastMarine) || 0, briefDay: str(f.briefDay),
+           briefNote: str(f.briefNote),
            lastBah: num(f.lastBah) || 0,
            marineOk: !!(f.marineOk && f.marineOk.booleanValue) };
 }
@@ -283,8 +290,10 @@ async function tick(e) {
   if (now - st.lastStations > STATIONS_EVERY_MIN * 60000) return jobStations(e, st);
   if (now - st.lastMarine > (st.marineOk ? MARINE_EVERY_MIN : 20) * 60000) return jobMarine(e, st);
   if (now - st.lastBah > BAH_EVERY_MIN * 60000) return jobBahamas(e, st);
-  if (new Date(now).getUTCMinutes() % 5 === 0) return briefPush(e, st);
-  return { idle: true };
+  // Nothing else due: queue the briefing if it's time (every 5 min), then
+  // send anything the boat hasn't (see PUSHES).
+  const brief = new Date(now).getUTCMinutes() % 5 === 0 ? await briefPush(e, st) : null;
+  return { brief, ...(await outboxTick(e)) };
 }
 
 // ═══ JOB: surface fronts (WPC coded bulletins) ════════════════════
@@ -691,6 +700,9 @@ async function jobObs(e, st) {
 // fcAlertHours, fcAlertModels. Each kind of event is pushed once; again only
 // if it moves by more than half a day, or the peak grows by 5 kn (3 hPa).
 // An event that drops out of the forecast is forgotten after 6 hours.
+// "Pushed" means queued in the outbox (see PUSHES): the Pi sends it, retrying
+// until the event starts (12 hours at most). A newer warning of the same kind
+// replaces one that hasn't gone out yet.
 const FCA_DEF = { fcAlertEnabled: false, fcAlertWindKn: 25, fcAlertGustKn: 33, fcAlertPressHpa: 4, fcAlertHours: 48, fcAlertModels: 2 };
 const MODEL_NAMES = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
 async function forecastWarnings(e, st, data) {
@@ -724,14 +736,14 @@ async function forecastWarnings(e, st, data) {
   scan('thunder', (h, i) => h.weather_code[i] >= 95, () => null, '');
   if (P > 0) scan('press', (h, i) => i >= 3 && h.pressure_msl[i] !== null && h.pressure_msl[i - 3] !== null && h.pressure_msl[i - 3] - h.pressure_msl[i] >= P,
                   (h, i) => h.pressure_msl[i - 3] - h.pressure_msl[i], 'hPa');
-  const old = st.fcAlert || {}, next = {}, sent = [], errs = [];
+  const old = st.fcAlert || {}, next = {}, sent = [], errs = [], queue = [];
   for (const kind of ['wind', 'gust', 'thunder', 'press']) {
     const f = found[kind], o = old[kind];
     if (!f) { if (o && now - (o.seen || 0) < 6 * HOUR) next[kind] = o; continue; }
     const same = o && Math.abs(o.start - f.start) <= 12 * HOUR;
     const worse = same && f.peak >= (o.peak || 0) + (kind === 'press' ? 3 : 5);
     next[kind] = { start: f.start, peak: same ? Math.max(f.peak, o.peak || 0) : f.peak, seen: now, sentAt: same ? o.sentAt : 0 };
-    if (same && !worse && o.sentAt) continue;            // told already (a send that failed is tried again next hour)
+    if (same && !worse && o.sentAt) continue;            // told already (if queuing failed, tried again next hour)
     const who = Object.entries(f.per).sort((a, b) => b[1] - a[1]).map(([id, v]) => `${MODEL_NAMES[id] || id} ${Math.round(v)}`).join(', ');
     const msg = {
       wind: [`Wind ${W}+ kn forecast`, `Wind to ${f.peak} kn from ${when(f.start)} at ${place} (${who}; ${f.n} of ${ok.length} models).`],
@@ -740,8 +752,15 @@ async function forecastWarnings(e, st, data) {
       press: ['Pressure falling fast', `Pressure falling ${f.peak} hPa in 3 h from ${when(f.start)} at ${place} (${who}).`]
     }[kind];
     if (worse) msg[0] += ' — worse';
-    const r = await sendNtfy(e, `Harvest Moon — ${msg[0]}`, msg[1] + ' Tap Harvest Watch → Weather for the detail.', 3, kind === 'thunder' ? 'zap' : 'cloud_with_rain');
-    if (r === true) { next[kind].sentAt = now; sent.push(msg[0]); } else errs.push(r);
+    queue.push({ id: `fca-${kind}-${now}`, replaces: `fca-${kind}-`, kind: 'fca', title: `Harvest Moon — ${msg[0]}`,
+      message: msg[1] + ' Tap Harvest Watch → Weather for the detail.', priority: 3, tags: kind === 'thunder' ? 'zap' : 'cloud_with_rain',
+      until: Math.max(now + HOUR, Math.min(f.start, now + 12 * HOUR)), _kind: kind, _title: msg[0] });
+  }
+  if (queue.length) {
+    try {
+      await queuePush(e, queue);
+      for (const q of queue) { next[q._kind].sentAt = now; sent.push(q._title); }
+    } catch (err) { errs.push('could not queue: ' + String(err.message || err).slice(0, 150)); }
   }
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { fcAlert: JSON.stringify(next),
     fcAlertLast: sent.length ? `${new Date(now).toISOString()} ${sent.join('; ')}` : undefined,
@@ -755,9 +774,71 @@ async function sendNtfy(e, title, message, priority, tags) {
   if (e.NTFY_TOKEN) headers.Authorization = 'Bearer ' + e.NTFY_TOKEN;
   try {
     const r = await fetch(server, { method: 'POST', headers,
-      body: JSON.stringify({ topic: e.NTFY_TOPIC, title, message, priority, tags: [tags] }) });
-    return r.ok ? true : `ntfy -> ${r.status}`;
+      body: JSON.stringify({ topic: e.NTFY_TOPIC, title, message, priority, tags: String(tags || '').split(',').map(t => t.trim()).filter(Boolean) }) });
+    if (r.ok) return true;
+    // ntfy explains a refusal: {"code":42908,"http":429,"error":"limit reached: daily message quota reached"}
+    let why = ''; try { why = (await r.json()).error || ''; } catch (x) {}
+    return `ntfy -> ${r.status}${why ? ': ' + String(why).slice(0, 120) : ''}`;
   } catch (err) { return 'ntfy: ' + String(err.message || err).slice(0, 100); }
+}
+
+// ═══ PUSHES: the outbox, sent from the boat ════════════════════════
+// ntfy limits messages per internet address, and Cloudflare's addresses are
+// shared with thousands of strangers, so pushes sent from here are often
+// refused ("daily message quota reached"). So the briefing and the forecast
+// warnings aren't sent from here: they're queued in weather/<vessel>-outbox,
+// and the Pi (guard.py) sends them from the boat's own address, retrying until
+// each one expires. This worker sends one itself only as a backup: at once if
+// the boat's sender has gone quiet (guard stopped, Pi off, no internet aboard -
+// health guardRelayAt older than BOAT_QUIET_MIN), or if the boat hasn't
+// managed it within OUTBOX_GRACE_MIN. The outbox's fields:
+//   msgs   (here)      JSON list of {id, kind, title, message, priority, tags, at, until}
+//   cloud  (here)      JSON {id: {sentAt} | {tries, err, errAt}} - this worker's own sends
+//   boat   (guard.py)  JSON {id: {sentAt} | {tries, err, errAt}}
+// Each writer touches only its own fields. Finished messages are kept two days,
+// so the app's alert pages can show what happened to the last one.
+const OUTBOX_GRACE_MIN = 15, BOAT_QUIET_MIN = 5, OUTBOX_KEEP = 2 * 24 * HOUR;
+const outboxPath = e => `weather/${e.VESSEL_ID}-outbox`;
+async function readOutbox(e) {
+  const f = await fsGet(e, outboxPath(e)) || {};
+  const msgs = parse(str(f.msgs), []);
+  return { msgs: Array.isArray(msgs) ? msgs.filter(m => m && m.id) : [], cloud: parse(str(f.cloud), {}) || {}, boat: parse(str(f.boat), {}) || {} };
+}
+const pushSent = (ob, id) => (ob.boat[id] && ob.boat[id].sentAt) || (ob.cloud[id] && ob.cloud[id].sentAt) || 0;
+// Add messages to the outbox. m.replaces: first drop any message not yet sent
+// whose id starts with it (an older warning this one supersedes).
+async function queuePush(e, list) {
+  const now = Date.now(), ob = await readOutbox(e);
+  let msgs = ob.msgs.filter(x => now - (x.until || 0) < OUTBOX_KEEP);
+  for (const m of list) {
+    msgs = msgs.filter(x => x.id !== m.id && !(m.replaces && x.id.startsWith(m.replaces) && !pushSent(ob, x.id)));
+    const q = { at: now };
+    for (const k of ['id', 'kind', 'title', 'message', 'priority', 'tags', 'until']) q[k] = m[k];
+    msgs.push(q);
+  }
+  await fsWrite(e, outboxPath(e), { msgs: JSON.stringify(msgs) }, true);
+  return list.map(m => m.id);
+}
+// The backup sender: every idle minute. Retries back off from 5 to 15 minutes.
+async function outboxTick(e) {
+  const ob = await readOutbox(e), now = Date.now();
+  const due = ob.msgs.filter(m => now < (m.until || 0) && !pushSent(ob, m.id));
+  if (!due.length) return { outbox: 'nothing waiting' };
+  let boatAt = 0;
+  try { boatAt = num((await fsGet(e, `health/${e.VESSEL_ID}`, ['guardRelayAt']) || {}).guardRelayAt) || 0; } catch (err) {}
+  const quiet = now - boatAt > BOAT_QUIET_MIN * 60000, cloud = { ...ob.cloud }, done = [];
+  for (const m of due) {
+    const c = cloud[m.id] || {}, tries = c.tries || 0;
+    if (!quiet && now - (m.at || 0) < OUTBOX_GRACE_MIN * 60000) continue;           // the boat's to send
+    if (c.errAt && now - c.errAt < Math.min(5 * tries, 15) * 60000 - 20000) continue;  // tried lately
+    const r = await sendNtfy(e, m.title, m.message, m.priority, m.tags);
+    cloud[m.id] = r === true ? { sentAt: Date.now(), tries: tries + 1 } : { tries: tries + 1, err: r, errAt: Date.now() };
+    done.push(`${m.id}: ${r === true ? 'sent' : r}`);
+  }
+  if (!done.length) return { outbox: `${due.length} waiting for the boat` };
+  for (const id of Object.keys(cloud)) if (!ob.msgs.some(m => m.id === id)) delete cloud[id];
+  await fsWrite(e, outboxPath(e), { cloud: JSON.stringify(cloud) }, true);
+  return { outbox: done, boatQuiet: quiet };
 }
 
 // ═══ JOB: "Now" summary for the boat and the cabin display ════════
@@ -1571,7 +1652,7 @@ async function writeBriefing(e, data) {
   const title = `${new Date(now).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'short', day: 'numeric' })} · ${place}`;
   S.unshift({ h: 'Model', t: label[0].toUpperCase() + label.slice(1) + '.' });
   const text = S.map(x => `${x.h}: ${x.t}`).join('\n');
-  await fsWrite(e, `weather/${e.VESSEL_ID}-briefing`, { data: JSON.stringify({ at: now, title, place, model: only || 'avg', label, sections: S }), text, updatedAt: now }, false);
+  await fsWrite(e, `weather/${e.VESSEL_ID}-briefing`, { data: JSON.stringify({ at: now, title, place, tz, model: only || 'avg', label, sections: S }), text, updatedAt: now }, false);
   return { sections: S.length };
 }
 // The model closest to the boat's own wind over the last 3 days (as Validation scores it).
@@ -1590,17 +1671,33 @@ async function bestModel(e, idOnly) {
   const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
   return `${names[r[0][0]] || r[0][0]}, within ${r[0][1].toFixed(1)} kn of the boat's wind on average over the last 3 days${r[1] ? ` (next ${names[r[1][0]] || r[1][0]}, ${r[1][1].toFixed(1)} kn)` : ''}.`;
 }
+// The Daily Briefing push: queued in the outbox (see PUSHES) once a day, at
+// the hour set in the app (local time at the forecast spot). If the briefing
+// isn't fresh (the forecast failing), it waits for one, up to BRIEF_HOURS past
+// the hour; once queued, the boat has BRIEF_HOURS to get it out.
+const BRIEF_HOURS = 4;
 async function briefPush(e, st, force) {
   const c = await fsGet(e, `alarms/${e.VESSEL_ID}`, ['briefPushEnabled', 'briefHour']) || {};
   const on = !!(c.briefPushEnabled && c.briefPushEnabled.booleanValue), hour = num(c.briefHour) === null ? 7 : num(c.briefHour);
   if (!on && !force) return { idle: true };
   const b = await fsGet(e, `weather/${e.VESSEL_ID}-briefing`) || {}, B = parse(str(b.data), null);
-  if (!B) return { ok: false, note: 'no briefing written yet' };
-  const f = await fsGet(e, `weather/${e.VESSEL_ID}-forecast`, ['data']) || {}, tz = (parse(str(f.data), {}) || {}).tzName || 'UTC';
-  const now = Date.now(), day = new Date(now).toLocaleDateString('en-CA', { timeZone: tz });
+  let tz = B && B.tz;
+  if (!tz) { const f = await fsGet(e, `weather/${e.VESSEL_ID}-forecast`, ['data']) || {}; tz = (parse(str(f.data), {}) || {}).tzName || 'UTC'; }
+  const now = Date.now();
   const hr = +new Date(now).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' });
-  if (!force && (hr !== hour || st.briefDay === day)) return { idle: true };
-  const r = await sendNtfy(e, `Harvest Moon — ${B.title}`, B.sections.map(x => `${x.h}: ${x.t}`).join('\n\n'), 2, 'sunrise');
-  if (r === true && !force) await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { briefDay: day }, true);
-  return { ok: r === true, sent: r === true ? B.title : r };
+  const late = (hr - hour + 24) % 24;                    // hours past the set hour
+  // The day the briefing is for: the date at the set hour (a 22:00 briefing
+  // still belongs to yesterday at 01:00).
+  const day = new Date(now - late * HOUR).toLocaleDateString('en-CA', { timeZone: tz });
+  if (!force && (late >= BRIEF_HOURS || st.briefDay === day)) return { idle: true };
+  if (!B || !B.sections || (!force && now - (B.at || 0) > 6 * HOUR)) {    // a test sends whatever there is
+    const why = B && B.sections ? 'the briefing is out of date (the forecast has not updated)' : 'no briefing written yet';
+    if (!force && !st.briefNote.startsWith(day)) await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { briefNote: `${day} waiting: ${why}` }, true);
+    return { ok: false, note: why };
+  }
+  const id = force ? `brief-test-${now}` : `brief-${day}`;
+  await queuePush(e, [{ id, kind: 'brief', title: `Harvest Moon — ${B.title}`, message: B.sections.map(x => `${x.h}: ${x.t}`).join('\n\n'),
+    priority: 2, tags: 'sunrise', until: now + (force ? 1 : BRIEF_HOURS) * HOUR }]);
+  if (!force) await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { briefDay: day, briefNote: `${day} queued` }, true);
+  return { ok: true, queued: id, title: B.title };
 }
