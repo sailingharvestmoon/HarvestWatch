@@ -53,7 +53,7 @@ add another Scriptable widget (Script: Harvest Watch) and type **jobs** in its *
 - **No signal (in the dinghy, ashore):** everything is kept on the phone and sent at the next
   chance (the widget says "not sent yet" meanwhile).
 - **Undo:** tap the widget (not a button) -> Undo, within 30 minutes.
-- **Each morning at 6:33** a scheduled Claude session files it all into the maintenance tracker:
+- **At 6:33 am and 6:33 pm** a scheduled Claude session files it all into the maintenance tracker:
   hours onto the Generator and Outboard meters (as the tracker's own quick adds do), notes into
   To buy, Projects, the log (and the reminder it completes), or, if it isn't sure, Questions.
   Each change shows in the tracker's History. Use the widget *or* the tracker's quick-add buttons

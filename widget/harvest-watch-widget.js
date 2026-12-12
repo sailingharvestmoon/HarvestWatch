@@ -15,7 +15,7 @@
 // for a quick note (a project, something to buy, work done). For a widget with only those,
 // type   jobs   in its Parameter box (any size); type   boat   for the boat without them.
 // They're kept on the phone first, so they work with no signal in the dinghy, and sent
-// when there is. Each morning at 6:33 Claude files them into the
+// when there is. At 6:33 am and 6:33 pm Claude files them into the
 // maintenance tracker: hours onto the meters, notes into To buy, Projects, the log...
 //
 // Reading needs nothing: the boat's data is public to read. Switching the state, hours and
@@ -41,7 +41,7 @@ const ENGINES = {
   generator: { label: 'Generator', short: 'Gen', quick: [[15, '+\u{BC} h'], [30, '+\u{BD} h'], [60, '+1 h']], remind: 120, every: 60 },
   outboard: { label: 'Outboard', short: 'Outboard', quick: [[10, '+10m'], [15, '+15m'], [30, '+30m']], remind: 30, every: 15 },
 };
-const FILE_AT = [6, 33];       // Claude files the hours and notes into the tracker each morning at 6:33
+const FILE_AT = [[6, 33], [18, 33]];   // Claude files the hours and notes into the tracker at 6:33 am and 6:33 pm
 
 //  colours (light, dark) 
 const C = {
@@ -392,12 +392,20 @@ async function loadJobs(quiet) {
   const entries = [...base, ...L.sent.filter(e => !seen.has(e.id) && remote), ...pending].filter(e => !gone.has(e.id));
   return { L, timers, entries, online: !!remote, unsent: L.outbox.length };
 }
-function lastFiling() {           // the most recent 6:33 am
-  const t = new Date(); t.setHours(FILE_AT[0], FILE_AT[1], 0, 0);
-  if (t.getTime() > Date.now()) t.setDate(t.getDate() - 1);
-  return t.getTime();
+function filingTimes() {          // each filing time today, as ms
+  return FILE_AT.map(([h, m]) => { const t = new Date(); t.setHours(h, m, 0, 0); return t.getTime(); });
 }
-const fileAtText = () => { const h = FILE_AT[0]; return `${h % 12 || 12}:${pad2(FILE_AT[1])} ${h < 12 ? 'am' : 'pm'}`; };
+function lastFiling() {           // the most recent filing (today's or yesterday's)
+  const now = Date.now();
+  return Math.max(...filingTimes().map(t => t > now ? t - 86400000 : t));
+}
+function nextFiling() {           // the next filing (today's or tomorrow's)
+  const now = Date.now();
+  return Math.min(...filingTimes().map(t => t > now ? t : t + 86400000));
+}
+const clockText = (h, m) => `${h % 12 || 12}:${pad2(m)} ${h < 12 ? 'am' : 'pm'}`;
+const fileAtText = () => { const t = new Date(nextFiling()); return clockText(t.getHours(), t.getMinutes()); };
+const fileTimesText = () => FILE_AT.map(([h, m]) => clockText(h, m)).join(' and ');
 const todayMin = (J, eng) => J.entries.filter(e => e.kind === 'hours' && e.engine === eng && e.day === dayStr(Date.now()))
   .reduce((s, e) => s + (+e.minutes || (+e.hours || 0) * 60), 0);
 const waitingNotes = J => J.entries.filter(e => e.kind === 'note' && (e.pending || e.at > lastFiling())).sort((a, b) => b.at - a.at);
@@ -524,7 +532,7 @@ async function undoLast() {
 }
 async function notesWaiting(J) {
   const N = waitingNotes(J);
-  if (!N.length) { await say('No notes waiting', `Notes are filed at ${fileAtText()} each morning.`); return; }
+  if (!N.length) { await say('No notes waiting', `Notes are filed at ${fileTimesText()}.`); return; }
   const a = new Alert(); a.title = `${N.length} note${N.length > 1 ? 's' : ''} waiting`;
   a.message = `Claude files them at ${fileAtText()}. Tap one to delete it.`;
   N.slice(0, 8).forEach(n => a.addAction(`${n.text.slice(0, 60)}${n.text.length > 60 ? '\u{2026}' : ''}  (${clock(n.at)})`));
@@ -878,7 +886,7 @@ function notesRow(w, J, h, f) {
   row.addSpacer(8);
   const r = row.addStack(); r.layoutVertically();
   if (N.length) { txt(r, `${N.length} note${N.length > 1 ? 's' : ''} for Claude at ${fileAtText()}`, f - 2, C.ink, 'semi'); txt(r, `"${N[0].text}"`, f - 3, C.muted); }
-  else { txt(r, 'A project, something to buy,', f - 3, C.muted); txt(r, 'work done - filed each morning', f - 3, C.muted); }
+  else { txt(r, 'A project, something to buy,', f - 3, C.muted); txt(r, 'work done - filed twice a day', f - 3, C.muted); }
 }
 function jobsHeader(w, J, f) {
   const hd = w.addStack(); hd.centerAlignContent();
