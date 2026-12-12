@@ -34,11 +34,12 @@ const STATES = ['sailing', 'motoring', 'anchored'];
 const LABEL = { sailing: 'Sailing', motoring: 'Motoring', anchored: 'Anchored' };
 const ICON = { sailing: '\u{26F5}', motoring: '\u{2699}\u{FE0E}', anchored: '\u{2693}' };
 const KC_REFRESH = 'harvestwatch.refresh', KC_EMAIL = 'harvestwatch.email';
-// The engines without an hour meter. quick: the widget's buttons, in minutes. remind: a
-// notification after this many minutes of a timer running, in case it was left on.
+// The engines without an hour meter. quick: the widget's buttons, in minutes. While a timer
+// runs, a notification stays on the Lock Screen, and a reminder comes after remind minutes,
+// then every `every` minutes, until it's stopped (or "remind me in 1 h").
 const ENGINES = {
-  generator: { label: 'Generator', short: 'Gen', quick: [[15, '+\u{BC} h'], [30, '+\u{BD} h'], [60, '+1 h']], remind: 180 },
-  outboard: { label: 'Outboard', short: 'Outboard', quick: [[10, '+10m'], [15, '+15m'], [30, '+30m']], remind: 30 },
+  generator: { label: 'Generator', short: 'Gen', quick: [[15, '+\u{BC} h'], [30, '+\u{BD} h'], [60, '+1 h']], remind: 120, every: 60 },
+  outboard: { label: 'Outboard', short: 'Outboard', quick: [[10, '+10m'], [15, '+15m'], [30, '+30m']], remind: 30, every: 15 },
 };
 const FILE_AT = [6, 33];       // Claude files the hours and notes into the tracker each morning at 6:33
 
@@ -214,9 +215,9 @@ function jobsPath() { const fm = FileManager.local(); return fm.joinPath(fm.docu
 function readLocal() {
   try {
     const fm = FileManager.local(), p = jobsPath();
-    if (fm.fileExists(p)) { const j = JSON.parse(fm.readString(p)); return { timers: j.timers || {}, outbox: j.outbox || [], sent: j.sent || [], last: j.last || null }; }
+    if (fm.fileExists(p)) { const j = JSON.parse(fm.readString(p)); return { timers: j.timers || {}, outbox: j.outbox || [], sent: j.sent || [], last: j.last || null, rem: j.rem || {}, trk: j.trk || null }; }
   } catch (e) {}
-  return { timers: {}, outbox: [], sent: [], last: null };
+  return { timers: {}, outbox: [], sent: [], last: null, rem: {}, trk: null };
 }
 function writeLocal(L) {
   L.sent = L.sent.filter(e => Date.now() - e.at < 3 * 86400000).slice(-40);
@@ -264,13 +265,99 @@ async function flush(L, quiet) {
 }
 // The timers, each { start (ms, 0 = off), at (when it last changed) }: the phone's own
 // and the cloud's, whichever changed last.
+// A timer stopped (or restarted) on the other phone: this phone's reminders for it go.
 async function loadTimers(L) {
   const T = {}, f = await getDoc(`timers/${VESSEL}`), R = f ? fromFields(f) : {};
+  let gone = false;
   for (const eng in ENGINES) {
     const mine = L.timers[eng] || { start: 0, at: 0 }, theirs = { start: +R[eng] || 0, at: +R[eng + 'At'] || 0 };
     T[eng] = theirs.at > mine.at ? theirs : mine;
+    if (L.rem[eng] && L.rem[eng] !== T[eng].start) { await clearReminders(eng); delete L.rem[eng]; gone = true; }
   }
+  if (L.trk && L.trk.start !== T.outboard.start) { L.trk = null; gone = true; }
+  if (gone) writeLocal(L);
   return T;
+}
+
+// While a timer runs: a notification that stays on the Lock Screen and in Notification
+// Center until the timer stops ("Outboard on since 2:14 pm"), and reminders after remind
+// minutes, then every `every` minutes. Each has "Stop and log" and "remind me in 1 h"
+// (press and hold it). They're on the phone that started the timer, and cleared when the
+// timer stops, on either phone (the other phone at its widget's next refresh).
+const REPEATS = 8;
+const remIds = eng => [`hw-run-${eng}`, `hw-still-${eng}`, `hw-timer-${eng}`, ...Array.from({ length: REPEATS }, (_, k) => `hw-timer-${eng}-${k}`)];
+async function clearReminders(eng) {
+  try { await Notification.removePending(remIds(eng)); } catch (e) {}
+  try { await Notification.removeDelivered(remIds(eng)); } catch (e) {}
+}
+function stopActions(n, eng) {
+  n.openURL = runUrl({ do: 'stop', eng }); n.threadIdentifier = `hw-${eng}`;
+  n.addAction('Stop and log the time', runUrl({ do: 'stop', eng }));
+  n.addAction('Still on: remind me in 1 h', runUrl({ do: 'snooze', eng }));
+}
+async function remindersOn(eng, start, firstAt) {
+  const E = ENGINES[eng];
+  await clearReminders(eng);
+  const n = new Notification(); n.identifier = `hw-run-${eng}`;
+  n.title = `\u{23F1}\u{FE0E} ${E.label} on since ${clock(start)}`;
+  n.body = 'Tap to stop the timer and log the time. This stays here until the timer is stopped.';
+  stopActions(n, eng); n.sound = null;
+  try { await n.schedule(); } catch (e) {}
+  for (let k = 0, at = firstAt || start + E.remind * 60000; k < REPEATS; k++, at += E.every * 60000) {
+    const r = new Notification(); r.identifier = `hw-timer-${eng}-${k}`;
+    r.title = `${E.label} still on? ${minText((at - start) / 60000)}`;
+    r.body = `The timer has been running since ${clock(start)}. Tap to stop it and log the time.`;
+    stopActions(r, eng); r.setTriggerDate(new Date(at));
+    try { await r.schedule(); } catch (e) {}
+  }
+}
+async function snooze(eng) {
+  const L = readLocal(), T = await loadTimers(L), t = T[eng];
+  if (!t.start) { await clearReminders(eng); return; }
+  await remindersOn(eng, t.start, Date.now() + 60 * 60000);
+  L.rem[eng] = t.start; writeLocal(L);
+}
+
+// Has the dinghy stopped? iOS doesn't let a widget follow the GPS, but each time it refreshes
+// (every 5 to 15 minutes or so, as iOS decides) it can take one location fix. While the
+// outboard timer runs, two fixes at least 3 minutes apart within ~40 m of each other mean the
+// phone has stopped moving: a notification asks whether the outboard is off ("Back at Harvest
+// Moon?" when it's by the boat). Only after the dinghy has gone somewhere, only on the phone
+// that started the timer, and only if Scriptable may use the location.
+async function fix() {
+  try {
+    Location.setAccuracyToTenMeters();
+    const p = await Promise.race([Location.current(), new Promise(r => Timer.schedule(8000, false, () => r(null)))]);
+    if (!p || p.latitude == null || (p.horizontalAccuracy || 0) > 100) return null;
+    return { t: Date.now(), lat: p.latitude, lon: p.longitude, acc: p.horizontalAccuracy || 30 };
+  } catch (e) { return null; }
+}
+const ftApart = (a, b) => feetBetween(a.lat, a.lon, b.lat, b.lon);
+async function watchStill(T) {
+  const L = readLocal(), t = T && T.outboard, k = L.trk;
+  if (!t || !t.start || !k || k.start !== t.start) return;
+  const p = await fix(); if (!p) return;
+  const prev = [...k.fixes].reverse().find(f => p.t - f.t >= 3 * 60000 && p.t - f.t <= 45 * 60000);
+  if (k.fixes.length && ftApart(k.fixes[0], p) > 330) k.moved = true;      // it has been somewhere
+  k.fixes = [...k.fixes, p].slice(-6);
+  if (prev) {
+    const still = ftApart(prev, p) <= Math.max(130, (prev.acc + p.acc) * 3.28);
+    if (!still) { k.still = 0; k.nudged = 0; }
+    else {
+      if (!k.still) k.still = prev.t;
+      if (k.moved && !k.nudged) {
+        const pos = await getDoc(`vessels/${VESSEL}`);
+        const home = pos && val(pos.lat) != null && feetBetween(val(pos.lat), val(pos.lon), p.lat, p.lon) < 330;
+        const n = new Notification(); n.identifier = 'hw-still-outboard';
+        n.title = home ? `Back at ${BOAT}? The outboard timer is still on` : 'Stopped? The outboard timer is still on';
+        n.body = `The phone hasn't moved since about ${clock(k.still)} (${minText((k.still - t.start) / 60000)} into the run). If the outboard is off, tap to stop the timer.`;
+        stopActions(n, 'outboard');
+        try { await n.schedule(); } catch (e) {}
+        k.nudged = Date.now();
+      }
+    }
+  }
+  L.trk = k; writeLocal(L);
 }
 // Everything for the hours & notes widget and menu.
 async function loadJobs(quiet) {
@@ -323,34 +410,39 @@ async function startTimer(eng) {
   const now = Date.now();
   L.timers[eng] = { start: now, at: now };
   L.outbox.push({ op: 'timer', eng, start: now, at: now });
+  L.rem[eng] = now;
+  if (eng === 'outboard') {                            // where it starts from, for "stopped moving?"
+    const p = await fix();                             // (the first time, iOS asks to allow the location)
+    L.trk = { start: now, fixes: p ? [p] : [], moved: false, still: 0, nudged: 0 };
+  }
   writeLocal(L);
-  try {                                                // a nudge in case it's left running
-    Notification.removePending([`hw-timer-${eng}`]);
-    const n = new Notification(); n.identifier = `hw-timer-${eng}`;
-    n.title = `${E.label} timer: ${minText(E.remind)}`;
-    n.body = 'Still running? Tap to stop it and log the time.';
-    n.openURL = runUrl({ do: 'stop', eng });
-    n.setTriggerDate(new Date(now + E.remind * 60000));
-    await n.schedule();
-  } catch (e) {}
+  await remindersOn(eng, now);                         // stays on the Lock Screen until it's stopped
   const sent = await flush(L, false);
-  await notify(`${E.label} timer started`, `Tap Stop on the widget when it's off.${sentNote(sent)}`);
+  if (!sent) await notify(`${E.label} timer started`, sentNote(false).trim());     // the other phone sees it once it's sent
 }
 async function stopTimer(eng) {
   const E = ENGINES[eng], L = readLocal(), T = await loadTimers(L), t = T[eng];
   if (!t.start) { await say(`No ${E.label.toLowerCase()} timer running`, 'Start one from the widget, or add the time with the + buttons.'); return; }
   const ran = Math.max(1, Math.round((Date.now() - t.start) / 60000));
-  const a = new Alert(); a.title = `${E.label}: ${minText(ran)}`;
-  a.message = `Started ${clock(t.start)}. If it really went off earlier, change the minutes.`;
-  a.addTextField('minutes', String(ran));
+  const k = eng === 'outboard' && L.trk && L.trk.start === t.start && L.trk.still ? L.trk : null;
+  const upTo = k ? Math.max(1, Math.round((k.still - t.start) / 60000)) : ran;   // when the phone stopped moving
+  const a = new Alert(); a.title = `${E.label}: ${minText(upTo)}`;
+  a.message = k && upTo < ran
+    ? `Started ${clock(t.start)}, ${minText(ran)} ago, but the phone stopped moving by ${clock(k.still)}, so ${minText(upTo)} is filled in. Change it if the outboard ran longer.`
+    : `Started ${clock(t.start)}. If it really went off earlier, change the minutes.`;
+  a.addTextField('minutes', String(upTo));
   a.addAction('Save'); a.addDestructiveAction("Discard - don't log it"); a.addCancelAction('Keep it running');
   const i = await a.presentAlert();
-  if (i === -1) return;
+  if (i === -1) {                                      // tapping the notification took it away: put it back
+    if (L.rem[eng] === t.start) await remindersOn(eng, t.start, Math.max(Date.now() + 5 * 60000, t.start + E.remind * 60000));
+    return;
+  }
   const now = Date.now();
   L.timers[eng] = { start: 0, at: now };
   L.outbox.push({ op: 'timer', eng, start: 0, at: now });
+  delete L.rem[eng]; if (eng === 'outboard') L.trk = null;
   writeLocal(L);
-  try { Notification.removePending([`hw-timer-${eng}`]); } catch (e) {}
+  await clearReminders(eng);
   if (i === 1) { await flush(L, false); await notify(`${E.label} timer discarded`, 'Nothing was logged.'); return; }
   const min = Math.max(0, Math.round(parseFloat(String(a.textFieldValue(0)).replace(',', '.')) || 0));
   if (!min) { await flush(L, false); await notify(`${E.label} timer stopped`, 'Nothing was logged (0 minutes).'); return; }
@@ -479,6 +571,7 @@ async function doJob(q) {
   else if (q.do === 'stop' && eng) await stopTimer(eng);
   else if (q.do === 'add' && eng) await quickAdd(eng, parseFloat(q.min));
   else if (q.do === 'hours' && eng) await typedHours(eng);
+  else if (q.do === 'snooze' && eng) await snooze(eng);
   else if (q.do === 'note') await addNote();
   else await jobsMenu();
   try { App.close(); } catch (e) {}
@@ -884,20 +977,21 @@ const q = args.queryParameters || {};
 if (config.runsInWidget) {
   // small, medium, the Lock Screen shapes - and anything else (large, or a newer taller size) gets the big layout
   const kind = family === 'small' ? 'small' : family === 'medium' ? 'medium' : family.startsWith('accessory') ? 'lock' : 'big';
-  let w;
+  let w, timersNow = null;
   if (JOBS) {
-    const J = await loadJobs(true);
+    const J = await loadJobs(true); timersNow = J.timers;
     w = kind === 'small' ? jobsSmall(J) : kind === 'lock' ? jobsLock(J, family) : kind === 'medium' ? jobsMedium(J) : jobsBig(J);
   } else if (kind === 'big' && !BOAT_ONLY) {
     const [D, J] = await Promise.all([load(true), loadJobs(true)]);       // only loadJobs sends what's waiting
-    D.timers = J.timers;
+    D.timers = timersNow = J.timers;
     w = big(D, J, family === 'large');
   } else {
-    const D = await loadAll(kind === 'medium' || kind === 'big');
+    const D = await loadAll(kind === 'medium' || kind === 'big'); timersNow = D.timers;
     w = kind === 'small' ? small(D) : kind === 'lock' ? lockScreen(D, family) : kind === 'medium' ? medium(D) : big(D);
   }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   Script.setWidget(w);
+  await watchStill(timersNow);                         // the outboard: has the dinghy stopped?
 } else if (args.shortcutParameter) {
   // Run from a Shortcut, e.g. "Hey Siri, boat note": Dictate Text -> Run Script (Harvest Watch) with the text.
   const p = args.shortcutParameter, text = String(typeof p === 'string' ? p : (p && p.text) || '').trim();

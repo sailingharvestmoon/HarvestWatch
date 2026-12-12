@@ -32,8 +32,19 @@ add another Scriptable widget (Script: Harvest Watch) and type **jobs** in its *
 | Lock Screen | A running timer, or today's hours and notes waiting | The menu |
 
 - **Timers:** Start when it goes on, Stop when it goes off. Stop shows the minutes, which you
-  can change (if you forgot, put the real time), or discard. A reminder comes after 30 min
-  (outboard) or 3 h (generator) in case one was left running. Both phones see the same timers.
+  can change (if you forgot, put the real time), or discard. Both phones see the same timers.
+- **While a timer runs** a notification stays on the Lock Screen ("Outboard on since 2:14 pm")
+  until it's stopped; tap it to stop and log. Reminders follow after 30 min, then every 15
+  (outboard), or after 2 h, then hourly (generator). Press and hold one for **Stop and log the
+  time** or **Still on: remind me in 1 h**. They're on the phone that started the timer, and go
+  away when it stops, on either phone (the other phone at its widget's next refresh).
+- **Stopped moving? (outboard)** iOS doesn't let the widget follow the GPS, but each time it
+  refreshes (every 5 to 15 minutes or so, iOS decides) it takes one location fix. Once the dinghy
+  has gone somewhere, two fixes a few minutes apart in the same spot bring a notification:
+  "Stopped? The outboard timer is still on" ("Back at Harvest Moon?" by the boat). Stopping then
+  fills in the minutes up to when the phone stopped moving. It needs Scriptable to be allowed the
+  location (iOS asks when you first start the outboard timer). Expect it 5 to 30 minutes after
+  you stop, not at once; the reminders above are the dependable part.
 - **Notes:** anything for the maintenance tracker - something to buy, a project, work you did,
   a question. The keyboard's microphone works for dictating.
 - **No signal (in the dinghy, ashore):** everything is kept on the phone and sent at the next
