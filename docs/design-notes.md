@@ -39,6 +39,17 @@ the boat's sender has gone quiet (`guardRelayAt` in the heartbeat older than
 ntfy or Firestore can never hold up the 10-second anchor check, and it leaves
 `push_health` (the anchor alarms' record) alone.
 
+### The loud phone alarm
+
+ntfy on an iPhone can only play a short notification sound, which the silent
+switch and Focus modes mute. Apps like Anchor Pro blare because they are real
+apps that keep running and play their own siren; a web app can't. Pushover can:
+its emergency priority is an iOS Critical Alert (through silent and Do Not
+Disturb) that repeats until acknowledged. So `guard.py` sends anchor drag (and
+the alarms ticked in the app) through Pushover as well as ntfy, on a thread of
+its own, and cancels it through Pushover when the alarm clears. The keys live
+in `/etc/harvest-moon/ntfy.env`, not Firestore, which anyone can read.
+
 ### The dead man's switch
 
 The boat-gone-dark alert is **not** sent by anything noticing the boat is quiet.
@@ -63,7 +74,7 @@ alert on a healthy boat every time.
 | `frame` | `frame.py` | e-ink display: photos / dashboard / info screen |
 | `sensors` | `sensors.py` | NMEA → Firebase telemetry + position + bow position |
 | `weather` | `weather.py` | NWS forecast, NOAA tides, sun/moon → Firebase |
-| `guard` | `guard.py` | fast anchor watcher + AIS + dead man's switch + the weather worker's pushes |
+| `guard` | `guard.py` | fast anchor watcher + AIS + dead man's switch + the weather worker's pushes + the loud phone alarm (Pushover) |
 
 All three of `sensors`, `weather`, `guard` open their own read-only socket to
 the Vesper at `192.168.1.167:39150`. Multiple readers are fine.

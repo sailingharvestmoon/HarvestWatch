@@ -20,6 +20,13 @@ silenced by the other failing - that is the whole point of running two.
 It also sends the weather worker's pushes (the Daily Briefing and forecast
 warnings) from the boat's address: see OUTBOX below.
 
+LOUD PHONE ALARM (Pushover, optional): ntfy on an iPhone can only play a short
+notification sound. Pushover's emergency messages are iOS Critical Alerts: they
+sound through the silent switch and Do Not Disturb, and repeat until someone
+taps Acknowledge. With PUSHOVER_TOKEN and PUSHOVER_USER set, and "Loud phone
+alarm" switched on in the app, anchor drag (and the other alarms ticked there)
+also go out this way. See LOUD ALARM below.
+
 AIS: the Vesper is a transponder, so !AIVDM sentences are already on the wire
 we are reading. This decodes position reports (types 1/2/3 Class A, 18/19
 Class B) and static reports (5, 24) for vessel names, then watches for anything
@@ -37,11 +44,15 @@ Environment (set in guard.service):
   CFG_SEC       config refresh        (default 30)
   BEAT_SEC      heartbeat + AIS write (default 60)
   OUTBOX_SEC    weather outbox check  (default 60)
+  PUSHOVER_TOKEN  Pushover application API token  (optional: the loud phone alarm)
+  PUSHOVER_USER   Pushover user (or group) key     (optional: the loud phone alarm)
+  PUSHOVER_SOUND  the loud alarm's sound           (default persistent: a long one)
 
 Standard library only.
 """
 
-import os, sys, signal, socket, json, time, math, threading, urllib.request, urllib.error
+import os, sys, signal, socket, json, time, math, threading, queue
+import urllib.request, urllib.error, urllib.parse
 from collections import deque
 
 # Firebase sign-in for writes (shared helper: ~/lib/fsauth.py, login file
@@ -75,6 +86,10 @@ TICK_SEC    = int(os.environ.get("TICK_SEC", "10"))
 CFG_SEC     = int(os.environ.get("CFG_SEC", "30"))
 BEAT_SEC    = int(os.environ.get("BEAT_SEC", "60"))
 OUTBOX_SEC  = int(os.environ.get("OUTBOX_SEC", "60"))
+PUSHOVER_TOKEN = os.environ.get("PUSHOVER_TOKEN", "").strip()
+PUSHOVER_USER  = os.environ.get("PUSHOVER_USER", "").strip()
+PUSHOVER_SOUND = os.environ.get("PUSHOVER_SOUND", "persistent").strip() or "persistent"
+PUSHOVER_API   = os.environ.get("PUSHOVER_API", "https://api.pushover.net/1").rstrip("/")
 FRESH_SEC   = int(os.environ.get("FRESH_SEC", "45"))
 STALL_SEC   = int(os.environ.get("STALL_SEC", "90"))
 
@@ -111,6 +126,15 @@ DEFAULTS = {
     # Dead man's switch. See deadman_refresh() for why this exists.
     "deadmanEnabled": True,
     "deadmanDelayMin": 30,     # alert fires this long after the last refresh
+    # Loud phone alarm (Pushover). Anchor drag always, when it's on; the rest if ticked.
+    "loudEnabled": False,
+    "loudAis": True,
+    "loudWind": False,         # wind and gusts
+    "loudSwing": False,
+    "loudAwa": False,
+    "loudRetrySec": 30,        # sound again this often until acknowledged (Pushover's least is 30)
+    "loudExpireMin": 60,       # ...for up to this long
+    "loudTestAt": 0,           # the app's "Test" button (ms)
 }
 
 # The refresh interval is DERIVED from the delay, never set independently.
@@ -595,6 +619,210 @@ def outbox_loop():
             print(f"outbox error: {e}", flush=True)
         time.sleep(OUTBOX_SEC)
 
+# ---------------------------------------------------------------- loud alarm
+# The loud phone alarm, through Pushover (https://pushover.net). Pushover's
+# emergency priority is an iOS Critical Alert: it sounds through the silent
+# switch and Do Not Disturb, and repeats every loudRetrySec until someone taps
+# Acknowledge in the Pushover app (or loudExpireMin runs out).
+#   - Sent next to the ntfy push for anchor drag, and for AIS, wind and gusts,
+#     a big swing or lying off the wind if ticked in the app.
+#   - One per alarm at a time. Once acknowledged, a drag still going on sounds
+#     again with the next "STILL DRAGGING" (renotifyMin); a new kind sounds at once.
+#   - Stopped (cancelled on the phone) when the boat is back inside, the alarm
+#     clears, the watch is snoozed, or the anchor watch ends.
+#   - A failed send is tried again every 30 s while the alarm lasts.
+# All of it runs on its own thread: Pushover can never hold up the anchor check.
+# What happened shows in the app (guardLoud in the heartbeat).
+LOUD_CFG = {"drag": None, "ais": "loudAis", "wind": "loudWind", "gust": "loudWind",
+            "swing": "loudSwing", "awa": "loudAwa"}
+LOUD_ANCHOR_KINDS = ("drag", "wind", "gust", "swing", "awa")    # stop when the watch ends
+loud_q = queue.Queue()
+loud_lock = threading.Lock()
+loud = {"active": {}, "pending": {}, "last": None, "ready": None, "why": ""}
+_lt = {"poll": 0.0, "check": 0.0, "test_seen": None}
+
+def loud_configured():
+    return bool(PUSHOVER_TOKEN and PUSHOVER_USER)
+
+def _loud_sounding(a, now):
+    return a is not None and not a.get("ack") and not a.get("cancel") and now < a["exp"]
+
+def loud_alarm(kind, title, message):
+    """From the checks (main thread), next to the ntfy push. Only queues it."""
+    if not loud_configured() or not cfg["loudEnabled"]:
+        return
+    if LOUD_CFG.get(kind) and not cfg.get(LOUD_CFG[kind]):
+        return
+    loud_q.put(("send", kind, title, message))
+
+def loud_stop(kinds, why):
+    """Stop whatever of these is sounding (or still waiting to be sent)."""
+    now = time.time()
+    with loud_lock:
+        hit = [k for k in kinds if _loud_sounding(loud["active"].get(k), now) or k in loud["pending"]]
+    if hit:
+        loud_q.put(("cancel", tuple(hit), why))
+
+def _po(path, fields=None, get=False):
+    """A Pushover API call -> (reply, "") or (None, why)."""
+    url = f"{PUSHOVER_API}/{path}"
+    data = None
+    if get:
+        url += "?" + urllib.parse.urlencode({"token": PUSHOVER_TOKEN})
+    else:
+        data = urllib.parse.urlencode({"token": PUSHOVER_TOKEN, **(fields or {})}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, method="GET" if get else "POST"),
+                                    timeout=15) as r:
+            return json.load(r), ""
+    except urllib.error.HTTPError as e:
+        # {"user":"invalid","errors":["user identifier is invalid"],"status":0}
+        why = ""
+        try: why = "; ".join(json.loads(e.read(2000).decode("utf-8", "ignore")).get("errors") or [])
+        except Exception: pass
+        return None, f"pushover -> {e.code}" + (f": {why[:150]}" if why else "")
+    except Exception as e:
+        return None, f"pushover: {str(e)[:120]}"
+
+def _loud_send(kind, title, message, test=False):
+    now = time.time()
+    if test:                                             # each press: a fresh test (the last may not have sounded)
+        _loud_cancel(("test",), "a new test")
+    with loud_lock:
+        a = loud["active"].get(kind)
+        if _loud_sounding(a, now):
+            return                                       # already sounding for this
+        if a and a.get("ack") and not test and now - a["ack"] / 1000 < cfg["renotifyMin"] * 60:
+            return                                       # acknowledged lately: give them time
+    retry = int(min(max(cfg["loudRetrySec"], 30), 3600))
+    expire = 300 if test else int(min(max(cfg["loudExpireMin"], 1) * 60, 10800))
+    d, err = _po("messages.json", {"user": PUSHOVER_USER, "title": title[:250], "message": message[:1024],
+                                   "priority": "2", "retry": str(retry), "expire": str(expire),
+                                   "sound": PUSHOVER_SOUND, "tags": f"hm-{kind}"})
+    ms = int(time.time() * 1000)
+    with loud_lock:
+        if d and d.get("receipt"):
+            loud["active"][kind] = {"receipt": d["receipt"], "title": title, "at": ms,
+                                    "exp": time.time() + expire, "test": test}
+            loud["pending"].pop(kind, None)
+            loud["last"] = {"kind": kind, "title": title, "at": ms, "test": test}
+            print(f"loud alarm: sounding on the phone - {title}", flush=True)
+        else:
+            err = err or "pushover: no receipt in the reply"
+            if not test:                                 # try again while the alarm lasts
+                p = loud["pending"].get(kind)
+                loud["pending"][kind] = {"title": title, "message": message,
+                                         "since": p["since"] if p else time.time(), "tried": time.time()}
+            loud["last"] = {"kind": kind, "title": title, "at": ms, "test": test, "err": err}
+            print(f"loud alarm FAILED ({err}){'' if test else ' - will try again'}", flush=True)
+
+def _loud_cancel(kinds, why):
+    for kind in kinds:
+        with loud_lock:
+            loud["pending"].pop(kind, None)
+            a = loud["active"].get(kind)
+            sounding = _loud_sounding(a, time.time())
+        if not sounding:
+            continue
+        d, err = _po(f"receipts/{a['receipt']}/cancel.json")
+        with loud_lock:
+            a["cancel"] = int(time.time() * 1000)
+            a["why"] = why
+            if loud["last"] and loud["last"].get("at") == a["at"]:
+                loud["last"].update(cancel=a["cancel"], why=why, **({"err": err} if err else {}))
+        print(f"loud alarm: stopped ({why}){' - but ' + err if err else ''}", flush=True)
+
+def _loud_poll():
+    """Has anyone acknowledged it? (receipts are free to ask about)"""
+    now = time.time()
+    with loud_lock:
+        todo = [(k, a) for k, a in loud["active"].items() if _loud_sounding(a, now)]
+    for kind, a in todo:
+        d, err = _po(f"receipts/{a['receipt']}.json", get=True)
+        if not d:
+            continue
+        with loud_lock:
+            if d.get("acknowledged"):
+                a["ack"] = int(d.get("acknowledged_at") or now) * 1000
+                a["by"] = str(d.get("acknowledged_by_device") or "")[:40]
+                print(f"loud alarm: acknowledged on {a['by'] or 'a phone'}", flush=True)
+            elif d.get("expired"):
+                a["exp"] = now
+            if loud["last"] and loud["last"].get("at") == a["at"]:
+                for k in ("ack", "by"):
+                    if a.get(k): loud["last"][k] = a[k]
+                if d.get("expired") and not a.get("ack"):
+                    loud["last"]["expired"] = int(now * 1000)
+
+def _loud_check():
+    """Are the token and key right? Shown in the app before anything goes wrong."""
+    if not loud_configured():
+        with loud_lock: loud.update(ready=False, why="PUSHOVER_TOKEN and PUSHOVER_USER are not set on the Pi")
+        return
+    d, err = _po("users/validate.json", {"user": PUSHOVER_USER})
+    if d and d.get("status") == 1:
+        devs = d.get("devices") or []
+        with loud_lock:
+            loud.update(ready=True, why=f"{len(devs)} device{'' if len(devs) == 1 else 's'}: {', '.join(devs)}"[:120])
+    elif err.startswith("pushover -> 4"):
+        with loud_lock: loud.update(ready=False, why=err)
+    # anything else (no internet): leave it as it was, ask again later
+
+def loud_do(cmd):
+    if cmd[0] == "send":
+        _loud_send(cmd[1], cmd[2], cmd[3])
+    elif cmd[0] == "test":
+        _loud_send("test", "Harvest Moon \u2014 test alarm",
+                   "A test of the loud anchor alarm. Tap Acknowledge to stop it.", test=True)
+    elif cmd[0] == "cancel":
+        _loud_cancel(cmd[1], cmd[2])
+
+def loud_every_30s(now):
+    _loud_poll()
+    with loud_lock:
+        again = [(k, p) for k, p in loud["pending"].items() if now - p["tried"] >= 30]
+    for k, p in again:
+        if now - p["since"] > 900:           # 15 min of failures: give up; a renewed alarm starts again
+            with loud_lock: loud["pending"].pop(k, None)
+        else:
+            _loud_send(k, p["title"], p["message"])
+
+def loud_loop():
+    while True:
+        try:
+            cmd = loud_q.get(timeout=5)
+        except queue.Empty:
+            cmd = None
+        try:
+            if cmd:
+                loud_do(cmd)
+            now = time.time()
+            if now - _lt["poll"] >= 30:
+                _lt["poll"] = now
+                loud_every_30s(now)
+            if now - _lt["check"] >= (3600 if loud["ready"] else 300):
+                _lt["check"] = now
+                _loud_check()
+        except Exception as e:
+            print(f"loud alarm error: {e}", flush=True)
+
+def loud_test_requested():
+    """The app's Test button writes loudTestAt; send one test per press."""
+    t = int(cfg.get("loudTestAt") or 0)
+    if _lt["test_seen"] is None:                      # starting up: not an old press
+        _lt["test_seen"] = t
+    elif t != _lt["test_seen"]:
+        _lt["test_seen"] = t
+        if abs(time.time() * 1000 - t) < 180000 and loud_configured():
+            loud_q.put(("test",))
+
+def loud_report():
+    """For the heartbeat: is it set up, and what happened to the last one."""
+    with loud_lock:
+        return json.dumps({"ready": loud["ready"] if loud_configured() else False,
+                           "why": loud["why"], "on": bool(cfg["loudEnabled"]),
+                           "sound": PUSHOVER_SOUND, "last": loud["last"]}, separators=(",", ":"))
+
 # ---------------------------------------------------------------- state
 cfg = dict(DEFAULTS)
 cfg_extra = {"armed": False, "anchorLat": None, "anchorLon": None, "snoozeUntil": 0}
@@ -732,6 +960,7 @@ def write_heartbeat():
     fields = {"guardLastRun": {"integerValue": str(int(time.time() * 1000))}}
     if relay_seen[0]:   # the outbox sender is alive (the weather worker's backup waits on this)
         fields["guardRelayAt"] = {"integerValue": str(int(relay_seen[0] * 1000))}
+    fields["guardLoud"] = {"stringValue": loud_report()}
     if push_health["ok"] is True:
         fields["guardLastPushOkTs"] = {"integerValue": str(int(time.time() * 1000))}
     if push_health["ok"] is False:
@@ -811,6 +1040,9 @@ def check_drag(lat, lon):
         held = now - breach_since[0]
         if held >= cfg["confirmSec"]:
             if not alerts["drag"]:
+                loud_alarm("drag", "ANCHOR DRAGGING",
+                           f"Harvest Moon is {dist_ft:.0f} ft from anchor (limit {radius:.0f} ft). "
+                           f"Outside for {held/60:.0f} min. Check the boat now.")
                 if push("ANCHOR DRAGGING",
                         f"Harvest Moon is {dist_ft:.0f} ft from anchor (limit {radius:.0f} ft). "
                         f"Outside for {held/60:.0f} min. Check the boat now.",
@@ -819,12 +1051,16 @@ def check_drag(lat, lon):
                     last_drag_push[0] = now
                     write_drag_latch(True)
             elif now - last_drag_push[0] > cfg["renotifyMin"] * 60:
+                loud_alarm("drag", "STILL DRAGGING",
+                           f"Harvest Moon {dist_ft:.0f} ft from anchor (limit {radius:.0f} ft).")
                 if push("STILL DRAGGING",
                         f"Harvest Moon {dist_ft:.0f} ft from anchor (limit {radius:.0f} ft).",
                         5, "rotating_light,anchor"):
                     last_drag_push[0] = now
     else:
         breach_since[0] = 0.0
+        if dist_ft < radius * 0.9:
+            loud_stop(("drag",), "back inside")
         if alerts["drag"] and dist_ft < radius * 0.9:
             if push("Harvest Moon \u2014 back inside",
                     f"Boat is {dist_ft:.0f} ft from anchor, within the {radius:.0f} ft limit.",
@@ -848,6 +1084,8 @@ def check_swing(lat, lon):
     shift = abs(angle_diff(brg, oldest))
     if shift > cfg["swingRateDeg"]:
         if not alerts["swing"]:
+            loud_alarm("swing", "Harvest Moon \u2014 big swing",
+                       f"Bearing from the anchor has moved {shift:.0f}\u00b0 in the last {cfg['swingRateMin']:.0f} min.")
             if push("Harvest Moon \u2014 big swing",
                     f"Bearing from the anchor has moved {shift:.0f}\u00b0 in the last "
                     f"{cfg['swingRateMin']:.0f} min (now lying {compass(brg)} of the anchor). "
@@ -856,6 +1094,7 @@ def check_swing(lat, lon):
                 alerts["swing"] = True
     elif shift < cfg["swingRateDeg"] * 0.6:
         alerts["swing"] = False
+        loud_stop(("swing",), "cleared")
 
 def gust_feed(awa, aws):
     # Every trusted wind sentence -> spike-filtered true wind for the gust alarm.
@@ -884,6 +1123,8 @@ def check_wind():
         avg5 = sum(recent5) / len(recent5)
         if avg5 > cfg["windSustainedKn"]:
             if not alerts["wind"]:
+                loud_alarm("wind", "Harvest Moon \u2014 wind up",
+                           f"True wind averaging {avg5:.0f} kn over the last 5 min (limit {cfg['windSustainedKn']:.0f} kn).")
                 if push("Harvest Moon \u2014 wind up",
                         f"True wind averaging {avg5:.0f} kn over the last 5 min "
                         f"(your limit is {cfg['windSustainedKn']:.0f} kn).",
@@ -891,6 +1132,7 @@ def check_wind():
                     alerts["wind"] = True
         elif avg5 < cfg["windSustainedKn"] * 0.85:
             alerts["wind"] = False
+            loud_stop(("wind",), "cleared")
 
     # Gust = highest spike-filtered true wind in the last 10 minutes (the same
     # filter the dashboard and the cabin frame use), not a single raw reading.
@@ -899,6 +1141,8 @@ def check_wind():
     peak = max((w for _, w in gust_hist), default=0.0)
     if peak > cfg["gustKn"]:
         if not alerts["gust"]:
+            loud_alarm("gust", "Harvest Moon \u2014 gusting",
+                       f"Gust of {peak:.0f} kn in the last 10 min (limit {cfg['gustKn']:.0f} kn).")
             if push("Harvest Moon \u2014 gusting",
                     f"Gust of {peak:.0f} kn in the last 10 min "
                     f"(your limit is {cfg['gustKn']:.0f} kn).",
@@ -906,6 +1150,7 @@ def check_wind():
                 alerts["gust"] = True
     elif peak < cfg["gustKn"] * 0.8:
         alerts["gust"] = False
+        loud_stop(("gust",), "cleared")
 
 def check_awa():
     """At anchor the boat should lie roughly head to wind. Sitting well off the
@@ -921,6 +1166,8 @@ def check_awa():
     if off_bow > cfg["awaMaxDeg"]:
         if awa_since[0] == 0.0: awa_since[0] = now
         if now - awa_since[0] >= cfg["awaSustainMin"] * 60 and not alerts["awa"]:
+            loud_alarm("awa", "Harvest Moon \u2014 lying off the wind",
+                       f"Apparent wind {off_bow:.0f}\u00b0 off the bow for {cfg['awaSustainMin']:.0f} min in {aws:.0f} kn.")
             if push("Harvest Moon \u2014 lying off the wind",
                     f"Apparent wind {off_bow:.0f}\u00b0 off the bow for "
                     f"{cfg['awaSustainMin']:.0f} min in {aws:.0f} kn. "
@@ -930,6 +1177,7 @@ def check_awa():
     else:
         awa_since[0] = 0.0
         alerts["awa"] = False
+        loud_stop(("awa",), "cleared")
 
 def check_ais(lat, lon):
     """Mirrors the zone logic PredictWind uses: anything inside the collision
@@ -971,6 +1219,7 @@ def check_ais(lat, lon):
         if hit:
             last = ais_alerted.get(t["mmsi"], 0)
             if now - last > cfg["renotifyMin"] * 60:
+                loud_alarm("ais", "AIS \u2014 vessel closing", hit)
                 if push("AIS \u2014 vessel closing", hit, 5, "rotating_light,ship"):
                     ais_alerted[t["mmsi"]] = now
     return nearby
@@ -985,8 +1234,10 @@ def tick():
         return None
     if not cfg_extra["armed"]:
         clear_all_latches()
+        loud_stop(LOUD_ANCHOR_KINDS, "anchor watch ended")
         return None
     if snoozed():
+        loud_stop(LOUD_ANCHOR_KINDS + ("ais",), "snoozed")
         return None
 
     dist_ft = check_drag(lat, lon)
@@ -1000,6 +1251,7 @@ def run():
     if not NTFY_TOPIC:
         print("WARNING: NTFY_TOPIC is empty - no alert can be sent", flush=True)
     threading.Thread(target=outbox_loop, name="outbox", daemon=True).start()
+    threading.Thread(target=loud_loop, name="loud", daemon=True).start()
     last_tick = last_cfg = last_beat = 0.0
     last_deadman = 0.0
     last_quota = 0.0
@@ -1029,6 +1281,7 @@ def run():
                         break
                     if now - last_cfg >= CFG_SEC:
                         load_config(); sync_drag_latch(); last_cfg = now
+                        loud_test_requested()
                     if now - last_tick >= TICK_SEC:
                         last_tick = now
                         try:
