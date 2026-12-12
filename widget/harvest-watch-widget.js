@@ -284,7 +284,10 @@ async function loadTimers(L) {
 // minutes, then every `every` minutes. Each has "Stop and log" and "remind me in 1 h"
 // (press and hold it). They're on the phone that started the timer, and cleared when the
 // timer stops, on either phone (the other phone at its widget's next refresh).
-const REPEATS = 8;
+// A notification posted while Scriptable is open on the screen may never show, so the "on
+// since" one is set for a few seconds after the start, and each widget refresh puts it back
+// if it's gone (not showing, or swiped away) while the timer still runs.
+const REPEATS = 8, RUN_DELAY = 15000;
 const remIds = eng => [`hw-run-${eng}`, `hw-still-${eng}`, `hw-timer-${eng}`, ...Array.from({ length: REPEATS }, (_, k) => `hw-timer-${eng}-${k}`)];
 async function clearReminders(eng) {
   try { await Notification.removePending(remIds(eng)); } catch (e) {}
@@ -295,14 +298,18 @@ function stopActions(n, eng) {
   n.addAction('Stop and log the time', runUrl({ do: 'stop', eng }));
   n.addAction('Still on: remind me in 1 h', runUrl({ do: 'snooze', eng }));
 }
+async function runningNote(eng, start, at) {
+  const n = new Notification(); n.identifier = `hw-run-${eng}`;
+  n.title = `\u{23F1}\u{FE0E} ${ENGINES[eng].label} on since ${clock(start)}`;
+  n.body = 'Tap to stop the timer and log the time. This stays here until the timer is stopped.';
+  stopActions(n, eng); n.sound = null;
+  if (at) n.setTriggerDate(new Date(at));
+  try { await n.schedule(); } catch (e) {}
+}
 async function remindersOn(eng, start, firstAt) {
   const E = ENGINES[eng];
   await clearReminders(eng);
-  const n = new Notification(); n.identifier = `hw-run-${eng}`;
-  n.title = `\u{23F1}\u{FE0E} ${E.label} on since ${clock(start)}`;
-  n.body = 'Tap to stop the timer and log the time. This stays here until the timer is stopped.';
-  stopActions(n, eng); n.sound = null;
-  try { await n.schedule(); } catch (e) {}
+  await runningNote(eng, start, Date.now() + RUN_DELAY);
   for (let k = 0, at = firstAt || start + E.remind * 60000; k < REPEATS; k++, at += E.every * 60000) {
     const r = new Notification(); r.identifier = `hw-timer-${eng}-${k}`;
     r.title = `${E.label} still on? ${minText((at - start) / 60000)}`;
@@ -310,6 +317,15 @@ async function remindersOn(eng, start, firstAt) {
     stopActions(r, eng); r.setTriggerDate(new Date(at));
     try { await r.schedule(); } catch (e) {}
   }
+}
+// From a widget refresh: the "on since" notification for each timer this phone started,
+// back if it isn't there.
+async function keepRunningNotes(T) {
+  const L = readLocal(), mine = running(T).filter(eng => L.rem[eng] === T[eng].start);
+  if (!mine.length) return;
+  let have;
+  try { have = new Set([...await Notification.allDelivered(), ...await Notification.allPending()].map(n => n.identifier)); } catch (e) { return; }
+  for (const eng of mine) if (!have.has(`hw-run-${eng}`)) await runningNote(eng, T[eng].start);
 }
 async function snooze(eng) {
   const L = readLocal(), T = await loadTimers(L), t = T[eng];
@@ -574,7 +590,6 @@ async function doJob(q) {
   else if (q.do === 'snooze' && eng) await snooze(eng);
   else if (q.do === 'note') await addNote();
   else await jobsMenu();
-  try { App.close(); } catch (e) {}
 }
 
 //  drawing 
@@ -808,14 +823,20 @@ function big(D, J, compact) {
 function lockScreen(D, family) {
   const w = new ListWidget(), W = windText(D), A = anchorLine(D), st = shownState(D);
   const wind = W.unit ? `${W.big} kn ${W.dir}${D.wind.gust != null ? ` g${Math.round(D.wind.gust)}` : ''}` : W.small.startsWith('Vesper') ? 'Vesper off' : 'no wind';
-  if (family === 'accessoryInline') { txt(w, `${wind} \u{B7} ${A.s.replace('\u{2693} ', '\u{2693}')}`, 12); }
+  const on = running(D.timers);              // an engine timer running shows here, where it's always in sight
+  if (family === 'accessoryInline') {
+    txt(w, on.length ? `\u{23F1}\u{FE0E} ${ENGINES[on[0]].label} on since ${clock(D.timers[on[0]].start)}` : `${wind} \u{B7} ${A.s.replace('\u{2693} ', '\u{2693}')}`, 12);
+  }
   else if (family === 'accessoryCircular') {
     w.addSpacer(); const t = txt(w, W.big, 20, null, 'round'); t.centerAlignText();
     const u = txt(w, W.dir || 'kn', 10); u.centerAlignText(); w.addSpacer();
   } else {
     txt(w, `${st ? ICON[st] + ' ' + LABEL[st] : BOAT} \u{B7} ${wind}`, 13, null, 'semi');
     txt(w, A.alarm ? `${A.s} \u{26A0}` : A.s, 12);
-    txt(w, ago(Math.max(D.wind && D.wind.at || 0, D.anchor && D.anchor.at || 0)), 10);
+    if (on.length) {
+      const row = w.addStack();
+      on.forEach((eng, k) => { if (k) row.addSpacer(6); txt(row, `\u{23F1}\u{FE0E} ${on.length > 1 ? ENGINES[eng].short : ENGINES[eng].label} `, 11, null, 'semi'); timerText(row, D.timers[eng].start, 11); });
+    } else txt(w, ago(Math.max(D.wind && D.wind.at || 0, D.anchor && D.anchor.at || 0)), 10);
   }
   w.url = runUrl(null);
   return w;
@@ -955,7 +976,6 @@ async function menu(D) {
 async function switchTo(s) {
   if (await setState(s)) {
     await notify(`${BOAT}: ${LABEL[s]}`, 'Sent. The boat picks it up within half a minute; the widget shows it at its next refresh.');
-    try { App.close(); } catch (e) {}
   }
 }
 
@@ -991,6 +1011,7 @@ if (config.runsInWidget) {
   }
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   Script.setWidget(w);
+  await keepRunningNotes(timersNow);                   // a timer this phone started: its notification still there?
   await watchStill(timersNow);                         // the outboard: has the dinghy stopped?
 } else if (args.shortcutParameter) {
   // Run from a Shortcut, e.g. "Hey Siri, boat note": Dictate Text -> Run Script (Harvest Watch) with the text.

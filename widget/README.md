@@ -10,7 +10,7 @@ The script is `widget/harvest-watch-widget.js` in this repo (not part of the app
 | Small | Sailing/Motoring/Anchored, wind now (true, gust), the anchor watch (distance from the anchor / alarm radius, amber at 80%, red past it), when the boat last reported | A menu: switch the state, or open Harvest Watch |
 | Medium | The same, plus depth, the next 12 h of wind (bars coloured as the forecast table, gust ticks; the dashboard's model) and **Sailing / Motoring / Anchored buttons** | A button switches to that state; anywhere else opens the menu |
 | Large (and the taller size) | Medium plus the swing circle, 24 h of wind, the **generator and outboard hours and the Note button** (see below) and, on the taller size, the Daily Briefing's first lines | as Medium |
-| Lock Screen (rectangular, inline, circular) | State, wind and the anchor watch in a line or two | The menu |
+| Lock Screen (rectangular, inline, circular) | State, wind and the anchor watch in a line or two; a running generator or outboard timer (rectangular and inline) | The menu |
 
 While a generator or outboard timer is running, the regular widgets show it too
 (e.g. "Outboard 14:23", counting up).
@@ -33,8 +33,11 @@ add another Scriptable widget (Script: Harvest Watch) and type **jobs** in its *
 
 - **Timers:** Start when it goes on, Stop when it goes off. Stop shows the minutes, which you
   can change (if you forgot, put the real time), or discard. Both phones see the same timers.
-- **While a timer runs** a notification stays on the Lock Screen ("Outboard on since 2:14 pm")
-  until it's stopped; tap it to stop and log. Reminders follow after 30 min, then every 15
+- **While a timer runs** a notification ("Outboard on since 2:14 pm") stays in Notification
+  Center until it's stopped; tap it to stop and log. It comes about 15 seconds after Start
+  (iOS may not show one posted while Scriptable is on the screen), and if it's gone while the
+  timer runs (swiped away, or never shown), the widget's next refresh puts it back. A Lock
+  Screen widget shows the running timer all the time. Reminders follow after 30 min, then every 15
   (outboard), or after 2 h, then hourly (generator). Press and hold one for **Stop and log the
   time** or **Still on: remind me in 1 h**. They're on the phone that started the timer, and go
   away when it stops, on either phone (the other phone at its widget's next refresh).
