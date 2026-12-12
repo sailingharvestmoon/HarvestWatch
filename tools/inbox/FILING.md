@@ -1,8 +1,8 @@
 # Filing the widget's hours and notes into the maintenance tracker
 
 The iPhone widget's **Hours & notes** (see `widget/README.md`) saves generator and outboard hours, and quick notes,
-to the boat's cloud database (Firestore `inbox/`). A scheduled Claude session runs these steps every morning at
-6:33 am Bahamas time and files them into the **Harvest Moon Maintenance** tracker, a claude.ai artifact with its
+to the boat's cloud database (Firestore `inbox/`). A scheduled Claude session runs these steps twice a day, at
+6:33 am and 6:33 pm Bahamas time, and files them into the **Harvest Moon Maintenance** tracker, a claude.ai artifact with its
 own database. The tracker's link is in the scheduled task's prompt, not in this public repository.
 
 You (the Claude doing the filing) read and write the tracker only with the `ArtifactData` tool (load it with

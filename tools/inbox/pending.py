@@ -3,7 +3,7 @@
 Harvest Watch - what the widget sent since the last filing, ready for the tracker
 ================================================================================
 The iPhone widget's "Hours & notes" put one document per entry in the cloud database
-(Firestore inbox/, public to read). Each morning a scheduled Claude session files them
+(Firestore inbox/, public to read). Twice a day a scheduled Claude session files them
 into the maintenance tracker (a claude.ai page with its own database); see FILING.md.
 
 This does the mechanical half: it reads inbox/, leaves out what the tracker's ledger
