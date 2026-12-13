@@ -9,8 +9,8 @@ start and end, and the cabin display what to show.
 It can be set three ways, and the newest change wins:
   * the app (Instruments tab, or setting the anchor watch),
   * the cabin display's side buttons (frame.py, as before),
-  * automatically: Sailing when she moves off while still marked Anchored,
-    and Anchored when a trip ends with her staying put for half an hour
+  * automatically: Sailing when the boat moves off while still marked Anchored,
+    and Anchored when a trip ends with it staying put for half an hour
     (the logbook calls set() for both).
 
 Firestore boatstate/<vessel>:

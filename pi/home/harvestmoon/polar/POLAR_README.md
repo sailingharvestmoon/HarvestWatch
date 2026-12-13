@@ -146,8 +146,8 @@ switched off only leave things out of the polar.
 **Coverage map.** Steady segments per cell; dots are cells you haven't sailed.
 The light-air upwind corner may never fill, which is fine — you'd be motoring.
 
-**Port / starboard check.** The important one early on. If she's consistently
-faster on one tack, she isn't: the masthead unit is rotated. The script solves
+**Port / starboard check.** The important one early on. If the boat is consistently
+faster on one tack, it isn't: the masthead unit is rotated. The script solves
 for the offset that makes both tacks agree, rather than guessing from a rule of
 thumb. Put the number in `AWA_OFFSET_DEG` at the top of `polar_logger.py` and
 every cell improves at once. `--apply-offset` shows you the corrected build
@@ -156,7 +156,7 @@ before you commit to it.
 To feed this check, sail a few deliberate pairs: hold a steady angle two
 minutes on starboard, tack, hold two minutes on port, same conditions.
 
-**Measured vs estimated.** A ratio of 1.08 means she's 8% quicker than the
+**Measured vs estimated.** A ratio of 1.08 means the boat is 8% quicker than the
 design estimate, and the cells you haven't filled get rescaled to match.
 
 **M vs e.** M came from your sailing, e is still my guess. Watch the M count
