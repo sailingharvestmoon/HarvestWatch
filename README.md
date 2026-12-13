@@ -126,10 +126,13 @@ On the iPhone: open the site in Safari → Share → **Add to Home Screen** for 
 whether any model has a newer run than the published maps (`--check`, a minute or so) and builds only
 then — GitHub drops or delays many scheduled runs, so asking often keeps the maps fresh.
 It pulls the latest GFS, ECMWF (0.1°), AIFS, HRRR and GFS-Wave runs straight from NOAA's and ECMWF's
-open-data buckets, cuts out 5–52°N, 100–40°W, and publishes small PNGs per variable per step to
-**https://sailingharvestmoon.github.io/HarvestWatch/**. The app's Maps view loads those first, so
-panning is instant. UKMO and ICON aren't in the maps (they're in the forecast table); NAM was dropped
-when NOAA stopped publishing new runs (3 Nov 2026). Close in, the maps' coastlines come from
+open-data buckets, UKMO (global 10 km) from the Met Office's open data on AWS, and ICON (global 13 km)
+from DWD's opendata.dwd.de. It cuts out 5–52°N, 100–40°W, and publishes small PNGs per variable per
+step to **https://sailingharvestmoon.github.io/HarvestWatch/**. The app's Maps view loads those first,
+so panning is instant. NAM was dropped when NOAA stopped publishing new runs (3 Nov 2026).
+To test a change on a branch: GitHub → Actions → Build weather maps → Run workflow, pick the branch,
+and optionally name models (e.g. `icon ukmo`). Only a full build of `main` is published; anything
+else is a test, kept for a day as the run's `maps-test` artifact. Close in, the maps' coastlines come from
 OpenStreetMap (`netlify/coast/`, built once by `tools/wxmaps/make_coast.py`).
 It also builds the **Fronts** view: WPC's surface analyses and day 0–7 forecast charts (`fronts.py`). Run it by hand: GitHub → Actions → Build weather maps → Run workflow.
 

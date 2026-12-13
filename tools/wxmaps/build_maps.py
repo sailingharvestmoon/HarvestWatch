@@ -15,8 +15,13 @@ Sources (all free, no keys, no per-point limits):
   NAM            NOAA on AWS  noaa-nam-pds        (North America, 3.5 days)
   ECMWF, AIFS    ECMWF open data on AWS  ecmwf-forecasts
                  (else its Google Cloud copy, else data.ecmwf.int - see ecmwf_get)
-Only the fields needed are fetched, using each file's index and HTTP byte
-ranges, so a full build downloads roughly 1 GB rather than tens of GB.
+  UKMO           Met Office open data on AWS  met-office-atmospheric-model-data
+                 (global 10 km, one NetCDF file per field per step)
+  ICON           DWD open data  opendata.dwd.de  (global 13 km, one GRIB2
+                 file per field per step, on ICON's triangular grid)
+For GFS, HRRR, ECMWF and AIFS only the fields needed are fetched, using each
+file's index and HTTP byte ranges. UKMO and ICON come a whole field at a time
+(their files are worldwide), and are cut down to the region as they arrive.
 
 Output (the folder given on the command line, published to GitHub Pages):
   index.json                     what is available, and from which run
@@ -24,8 +29,7 @@ Output (the folder given on the command line, published to GitHub Pages):
   <model>/<var>_<step>.png       8-bit grayscale; value = off + byte*step,
                                  255 = no data; row 0 is the SOUTH edge
 
-UKMO, ICON and ocean currents are not built here (no convenient regular-grid
-open data); the app falls back to the Pi's on-demand grids for those.
+Ocean currents come from NOAA's RTOFS (see build_current).
 
   python build_maps.py site              build everything
   python build_maps.py site gfs hrrr     build only these models
@@ -66,6 +70,40 @@ ECMWF_MIRRORS = [S3_ECMWF,
                  "https://storage.googleapis.com/ecmwf-open-data",
                  "https://data.ecmwf.int/forecasts"]
 
+# UKMO: the Met Office global model, 10 km (0.14 x 0.094 deg), on AWS open data
+# (Open Government Licence). One NetCDF file per field per step, named by its
+# valid time: <run>/<valid>-PT<hhhh>H00M-<field>.nc, both as 20261213T1200Z.
+# 00z and 12z go to 7 days (hourly, then 3-hourly, then 6-hourly); 06z and 18z
+# stop at about 3 days, so only 00z and 12z are used. A run is complete about
+# 6.5 h after its start.
+S3_UKMO = "https://met-office-atmospheric-model-data.s3.eu-west-2.amazonaws.com/global-deterministic-10km"
+UKMO_FIELDS = {"ws": "wind_speed_at_10m", "wd": "wind_direction_at_10m", "gust": "wind_gust_at_10m",
+               "prate": "precipitation_rate", "tcc": "cloud_amount_of_total_cloud",
+               "msl": "pressure_at_mean_sea_level", "t2": "temperature_at_screen_level",
+               "cape": "CAPE_most_unstable_below_500hPa"}
+
+def ukmo_url(d, h, f, field):
+    run = dt.datetime.strptime(d, "%Y%m%d").replace(hour=h)
+    vt = run + dt.timedelta(hours=f)
+    return f"{S3_UKMO}/{run:%Y%m%dT%H%MZ}/{vt:%Y%m%dT%H%MZ}-PT{f:04d}H00M-{field}.nc"
+
+# ICON: DWD's global ICON, 13 km, from opendata.dwd.de (only the last day of
+# runs is kept there). One GRIB2 file per field per step, on ICON's triangular
+# grid: the values come without positions, which are in the run's CLAT and
+# CLON files. DWD's layout since late 2026 (the old weather/nwp/icon/grib/
+# folders are gone): v1/m/icon/p/<FIELD>/r/<run>/s/PT<hhh>H00M.grib2.
+# Hourly to 78 h, then 3-hourly; 00z and 12z go to 7.5 days, 06z and 18z to 5.
+# A run is complete about 2.7 h after its start. No gust at step 0.
+DWD_ICON = "https://opendata.dwd.de/weather/nwp/v1/m/icon/p"
+ICON_FIELDS = {"u": "U_10M", "v": "V_10M", "gust": "VMAX_10M", "tp": "TOT_PREC", "tcc": "CLCT",
+               "msl": "PMSL", "t2": "T_2M", "cape": "CAPE_ML"}
+
+def icon_url(d, h, f, field):
+    return f"{DWD_ICON}/{field}/r/{d[:4]}-{d[4:6]}-{d[6:]}T{h:02d}:00/s/PT{f:03d}H00M.grib2"
+
+def icon_grid_url(d, h, field):
+    return icon_url(d, h, 0, field)
+
 MODELS = {
     "gfs": dict(src="noaa", cycle=6, lag=3.5, res=0.25, steps=LONG,
                 url=lambda d, h, f: f"{S3_GFS}/gfs.{d}/{h:02d}/atmos/gfs.t{h:02d}z.pgrb2.0p25.f{f:03d}",
@@ -89,6 +127,10 @@ MODELS = {
                            url=lambda d, h, f: f"{S3_ECMWF}/{d}/{h:02d}z/ifs/0p25/oper/{d}{h:02d}0000-{f}h-oper-fc.grib2"),
                   params={"u": "10u", "v": "10v", "gust": "10fg|10fg3|10fg6", "tp": "tp", "tcc": "tcc",
                           "msl": "msl", "t2": "2t", "cape": "mucape"}),
+    "ukmo": dict(src="ukmo", cycle=12, lag=6.0, res=0.1, steps=[f for f in LONG if f <= 168],
+                 url=lambda d, h, f: ukmo_url(d, h, f, UKMO_FIELDS["ws"]), fields=UKMO_FIELDS),
+    "icon": dict(src="dwd", cycle=6, lag=3.0, res=0.125, steps=[f for f in LONG if f <= 180],
+                 url=lambda d, h, f: icon_url(d, h, f, ICON_FIELDS["u"]), fields=ICON_FIELDS),
     "aifs": dict(src="ecmwf", cycle=6, lag=5.0, res=0.25, steps=list(range(0, EXT + 1, 6)),
                  url=lambda d, h, f: f"{S3_ECMWF}/{d}/{h:02d}z/aifs-single/0p25/oper/{d}{h:02d}0000-{f}h-oper-fc.grib2",
                  params={"u": "10u", "v": "10v", "tp": "tp", "tcc": "tcc", "msl": "msl", "t2": "2t"}),
@@ -402,6 +444,8 @@ def pick_run(cfg):
         u = cfg["url"](d, hh, last)
         if cfg["src"] == "noaa":
             if exists(u + ".idx"): return t
+        elif cfg["src"] in ("ukmo", "dwd"):
+            if exists(u): return t
         else:
             try:
                 if ecmwf_get(u[:-len(".grib2")] + ".index", (0, 0)) is not None: return t
@@ -443,6 +487,8 @@ def write_png(path, arr):
 def build_model(name, out_dir):
     import eccodes as ec
     cfg = MODELS[name]
+    if cfg["src"] in ("ukmo", "dwd"):
+        return _build_whole(name, cfg, out_dir)
     if cfg["src"] == "ecmwf":
         ecmwf_reset()
         try: return _build_model(name, cfg, out_dir)
@@ -563,6 +609,231 @@ def _build_model(name, cfg, out_dir):
     with open(os.path.join(mdir, "meta.json"), "w") as fh: json.dump(meta, fh, separators=(",", ":"))
     print(f"{name}: {len(times)} steps, vars {sorted(written)}, grid {meta['nx']}x{meta['ny']} at {meta['res']} deg"
           + (f", fine grid for {sum(1 for x in fine.values() if x)} steps" if cfg.get("fine") else ""), flush=True)
+    return {"run": meta["run"], "steps": len(times), "vars": sorted(written), "at": meta["at"], "bbox": meta["bbox"],
+            "res": meta["res"]}
+
+# ---------------------------------------------------------------- UKMO and ICON
+# Their files hold a whole field worldwide, with no index to fetch just a part.
+# So each file is read as it arrives, cut down to the region and put on the
+# region's grid there and then; only that small piece is kept.
+_EC_LOCK = threading.Lock()          # eccodes calls one at a time across the download threads
+
+def bilinear(a, la, lo, lats, lons):
+    """Values on a regular grid (a[lat, lon], la and lo evenly spaced, either
+    way round) at every point of the lats x lons grid; NaN outside it."""
+    dla, dlo = la[1] - la[0], lo[1] - lo[0]
+    fj, fi = (lats - la[0]) / dla, (lons - lo[0]) / dlo
+    j0 = np.clip(np.floor(fj).astype(int), 0, len(la) - 2)
+    i0 = np.clip(np.floor(fi).astype(int), 0, len(lo) - 2)
+    tj, ti = (fj - j0)[:, None], (fi - i0)[None, :]
+    J, I = j0[:, None], i0[None, :]
+    out = (a[J, I] * (1 - ti) + a[J, I + 1] * ti) * (1 - tj) + (a[J + 1, I] * (1 - ti) + a[J + 1, I + 1] * ti) * tj
+    inside = ((fj >= 0) & (fj <= len(la) - 1))[:, None] & ((fi >= 0) & (fi <= len(lo) - 1))[None, :]
+    return np.where(inside, out, np.nan)
+
+class UkmoReader:
+    """Met Office NetCDF (HDF5) files: one 2-D field on a regular lat/lon grid."""
+    def __init__(self, lats, lons):
+        self.lats, self.lons = lats, lons
+
+    def field(self, url):
+        """(values, latitudes, longitudes, units) for the region plus a margin, or None if not published."""
+        b = http(url)
+        if b is None: return None
+        import io, h5py
+        with h5py.File(io.BytesIO(b), "r") as nc:
+            la = np.asarray(nc["latitude"][:], dtype=np.float64)
+            lo = np.asarray(nc["longitude"][:], dtype=np.float64)
+            ds = next(v for v in nc.values() if isinstance(v, h5py.Dataset) and v.shape == (len(la), len(lo)))
+            # The rows and columns that cover the region, two cells over each edge.
+            js = np.nonzero((la >= self.lats.min() - 0.3) & (la <= self.lats.max() + 0.3))[0]
+            is_ = np.nonzero((lo >= self.lons.min() - 0.3) & (lo <= self.lons.max() + 0.3))[0]
+            j0, j1, i0, i1 = js[0], js[-1] + 1, is_[0], is_[-1] + 1
+            a = np.asarray(ds[j0:j1, i0:i1], dtype=np.float64)
+            fill = ds.attrs.get("_FillValue")
+            if fill is not None: a[a == np.asarray(fill).item()] = np.nan
+            units = ds.attrs.get("units", b"")
+            units = units.decode() if isinstance(units, bytes) else str(units)
+        return a, la[j0:j1], lo[i0:i1], units
+
+    def step(self, d, hh, f, fields):
+        raw = {}
+        for key, field in fields.items():
+            r = self.field(ukmo_url(d, hh, f, field))
+            if r is None:
+                if key == "ws": return {}            # this step isn't out (yet)
+                continue
+            raw[key] = r
+        S = {}
+        if "ws" in raw and "wd" in raw:
+            # Speed and the direction it blows FROM, as east and north components,
+            # so that the averaging between grid points is done the right way.
+            ws, la, lo, _ = raw.pop("ws"); wd = np.radians(raw.pop("wd")[0])
+            S["u"] = bilinear(-ws * np.sin(wd), la, lo, self.lats, self.lons)
+            S["v"] = bilinear(-ws * np.cos(wd), la, lo, self.lats, self.lons)
+        for key, (a, la, lo, units) in raw.items():
+            v = bilinear(a, la, lo, self.lats, self.lons)
+            if key == "prate": v = v * (3.6e6 if units == "m s-1" else 3600.0)      # m/s of water (or kg m-2 s-1) -> mm/h
+            if key == "tcc" and units in ("1", ""): v = v * 100.0                    # fraction -> percent
+            S[key] = v
+        return S
+
+class IconReader:
+    """DWD's ICON GRIB2 on the triangular grid: each target point takes the three
+    nearest cell centres, weighted by how close they are."""
+    def __init__(self, d, hh, lats, lons):
+        from scipy.spatial import cKDTree
+        self.lats, self.lons = lats, lons
+        clat, clon = self._values(icon_grid_url(d, hh, "CLAT")), self._values(icon_grid_url(d, hh, "CLON"))
+        if clat is None or clon is None:
+            raise RuntimeError("ICON cell positions (CLAT/CLON) not found for " + f"{d} {hh:02d}z: "
+                               + dwd_listing(f"{DWD_ICON}/CLAT/r/"))
+        if np.nanmax(np.abs(clat)) <= math.pi + 0.01:                # radians in some files
+            clat, clon = np.degrees(clat), np.degrees(clon)
+        clon = (clon + 180) % 360 - 180
+        s, w, n, e = lats.min() - 1, lons.min() - 1, lats.max() + 1, lons.max() + 1
+        self.sel = np.nonzero((clat >= s) & (clat <= n) & (clon >= w) & (clon <= e))[0]
+        def xyz(la, lo):
+            la, lo = np.radians(la), np.radians(lo)
+            return np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], -1)
+        tree = cKDTree(xyz(clat[self.sel], clon[self.sel]))
+        TL, TO = np.meshgrid(lats, lons, indexing="ij")
+        dist, idx = tree.query(xyz(TL.ravel(), TO.ravel()), k=3)
+        wt = 1.0 / np.maximum(dist, 1e-9)
+        self.wt = wt / wt.sum(1, keepdims=True)
+        self.gidx = self.sel[idx]                                   # into the whole worldwide field
+        self.ok = (dist[:, 0] * 6371.0 < 20.0).reshape(TL.shape)    # cells are ~13 km apart
+        self.shape = TL.shape
+        print(f"icon: {len(clat)} cells worldwide, {len(self.sel)} around the region", flush=True)
+
+    @staticmethod
+    def _values(url):
+        b = http(url)
+        if b is None: return None
+        if url.endswith(".bz2"):
+            import bz2
+            b = bz2.decompress(b)
+        import eccodes as ec
+        with _EC_LOCK:
+            h = ec.codes_new_from_message(b)
+            try:
+                vals = np.asarray(ec.codes_get_values(h), dtype=np.float64)
+                if ec.codes_get(h, "bitmapPresent"):
+                    vals[vals == ec.codes_get(h, "missingValue")] = np.nan
+            finally:
+                ec.codes_release(h)
+        return vals
+
+    def step(self, d, hh, f, fields):
+        S = {}
+        for key, field in fields.items():
+            vals = self._values(icon_url(d, hh, f, field))
+            if vals is None:
+                if key == "u": return {}             # this step isn't out (yet)
+                continue
+            v = (vals[self.gidx] * self.wt).sum(1).reshape(self.shape)
+            S[key] = np.where(self.ok, v, np.nan)
+        return S
+
+def dwd_listing(url, n=30):
+    """The first entries of a DWD directory, to say what IS there when a file isn't."""
+    try:
+        t = get_once(url, timeout=30).decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        return f"{url}: HTTP {e.code}"
+    except Exception as e:
+        return f"{url}: {e}"
+    names = re.findall(r'href="([^"?/][^"]*)"', t)
+    return url + " holds " + (", ".join(names[:n]) or "nothing: " + t[:200].replace("\n", " ")) + (" ..." if len(names) > n else "")
+
+CHECK_PLACES = [("Nassau", 25.06, -77.35), ("Miami", 25.77, -80.19), ("Havana", 23.13, -82.38), ("San Juan", 18.47, -66.11),
+                ("Bermuda", 32.30, -64.78), ("New York", 40.71, -74.01), ("Boston", 42.36, -71.06),
+                ("Chicago", 41.88, -87.63), ("Houston", 29.76, -95.37), ("Kansas", 39.0, -99.0)]
+
+def _build_whole(name, cfg, out_dir):
+    """UKMO and ICON: the same output as _build_model, from whole-field files."""
+    run = pick_run(cfg)
+    if run is None:
+        print(f"{name}: no complete run found", flush=True)
+        if cfg["src"] == "dwd":                  # say what the server does have
+            print(f"{name}: " + dwd_listing(f"{DWD_ICON}/{ICON_FIELDS['u']}/r/"), flush=True)
+        return None
+    d, hh = run.strftime("%Y%m%d"), run.hour
+    print(f"{name}: run {d} {hh:02d}z, {len(cfg['steps'])} steps", flush=True)
+    lats, lons = target_grid(cfg["res"])
+    mdir = os.path.join(out_dir, name); os.makedirs(mdir, exist_ok=True)
+    reader = UkmoReader(lats, lons) if cfg["src"] == "ukmo" else IconReader(d, hh, lats, lons)
+
+    def one(f):
+        vt = run + dt.timedelta(hours=f)
+        if vt.replace(tzinfo=dt.timezone.utc).timestamp() < time.time() - 3 * 3600:
+            return f, None                                         # already in the past: not even fetched
+        try:
+            return f, {k: v.astype(np.float32) for k, v in reader.step(d, hh, f, cfg["fields"]).items()}
+        except Exception as e:
+            print(f"{name}: {f} h step failed: {e}", flush=True)
+            return f, None
+    with ThreadPoolExecutor(6) as pool:
+        raw = list(pool.map(one, cfg["steps"]))
+
+    times, written = [], set()
+    acc, prev_tp, first_tp, prev_f = None, None, None, None
+    shown = False
+    for f, S in raw:
+        vt = run + dt.timedelta(hours=f)
+        if f > HOURS and not S: break                              # not out yet: stop, so there are no gaps
+        if not S: continue
+        S = {k: v.astype(np.float64) for k, v in S.items()}
+        ti = len(times); times.append(int(vt.replace(tzinfo=dt.timezone.utc).timestamp()))
+        o = {}
+        if "u" in S and "v" in S:
+            o["ws"] = np.hypot(S["u"], S["v"]) * 1.943844
+            o["wd"] = (np.degrees(np.arctan2(-S["u"], -S["v"])) + 360) % 360
+        if "gust" in S: o["wg"] = S["gust"] * 1.943844
+        if "prate" in S:                                          # UKMO: a rate (mm/h), added up over the steps
+            o["pr"] = S["prate"]
+            hrs = 0 if prev_f is None else f - prev_f
+            acc = (np.zeros_like(o["pr"]) if acc is None else acc + np.nan_to_num(o["pr"]) * hrs)
+            o["pa"] = acc
+        if "tp" in S:                                             # ICON: mm since the run started
+            tp = S["tp"]
+            if prev_tp is not None and f > prev_f:
+                o["pr"] = np.maximum(0, tp - prev_tp) / (f - prev_f)
+            if first_tp is None: first_tp = tp
+            o["pa"] = np.maximum(0, tp - first_tp)
+            prev_tp = tp
+        if "tcc" in S: o["cc"] = S["tcc"]                           # percent
+        if "msl" in S: o["ps"] = S["msl"] / 100.0
+        if "t2" in S: o["ta"] = (S["t2"] - 273.15) * 9 / 5 + 32
+        if "cape" in S: o["ce"] = S["cape"]
+        prev_f = f
+        if not shown and "ws" in o:
+            # A check in the log, for the first step: everything at the boat's usual
+            # waters (to compare with the forecast table), and the air temperature
+            # and pressure at places far apart, which show at once if the grid
+            # has landed in the wrong place.
+            at = lambda la, lo: (int(np.argmin(np.abs(lats - la))), int(np.argmin(np.abs(lons - lo))))
+            j, i = at(25.35, -76.49)
+            bits = [f"{k} {o[k][j, i]:.1f}" for k in ("ws", "wd", "wg", "pr", "cc", "ps", "ta", "ce") if k in o]
+            print(f"{name}: {vt:%d %b %H}z at 25.35N 76.49W: " + ", ".join(bits), flush=True)
+            for k in ("ta", "ps"):
+                if k in o:
+                    print(f"{name}: {vt:%d %b %H}z {k}: " + ", ".join(f"{p} {o[k][at(la, lo)]:.0f}" for p, la, lo in CHECK_PLACES), flush=True)
+            shown = True
+        for k, a in o.items():
+            write_png(os.path.join(mdir, f"{k}_{ti}.png"), quantize(a, k, name))
+            written.add(k)
+
+    if not times:
+        print(f"{name}: nothing usable", flush=True); return None
+    meta = {
+        "model": name, "run": f"{d}{hh:02d}", "at": int(time.time() * 1000), "res": round(cfg["res"], 4),
+        "bbox": [round(float(v), 6) for v in (lats[0], lons[0], lats[-1], lons[-1])],
+        "nx": int(len(lons)), "ny": int(len(lats)), "times": times,
+        "vars": {k: list(PACK[k]) for k in sorted(written)}, "ok": True, "pre": True,
+    }
+    with open(os.path.join(mdir, "meta.json"), "w") as fh: json.dump(meta, fh, separators=(",", ":"))
+    print(f"{name}: {len(times)} steps, vars {sorted(written)}, grid {meta['nx']}x{meta['ny']} at {meta['res']} deg", flush=True)
     return {"run": meta["run"], "steps": len(times), "vars": sorted(written), "at": meta["at"], "bbox": meta["bbox"],
             "res": meta["res"]}
 
@@ -818,7 +1089,7 @@ def check(models):
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--check":
         try:
-            go, why = check(sys.argv[2:] or ["gfs", "ecmwf", "hrrr", "aifs", "marine"])
+            go, why = check(sys.argv[2:] or ["gfs", "ecmwf", "hrrr", "ukmo", "aifs", "icon", "marine"])
         except Exception as e:                      # when in doubt, build
             go, why = True, f"check failed ({e!r})"
         print(("build: " if go else "skip: ") + why, flush=True)
@@ -829,7 +1100,7 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "site"
     # ECMWF and AIFS come from the same server: build others in between.
     # NAM left out: NOAA's NAM has had no new runs since 3 Nov 2026 (its config is kept above).
-    only = sys.argv[2:] or ["gfs", "ecmwf", "hrrr", "aifs", "marine", "current"]
+    only = sys.argv[2:] or ["gfs", "ecmwf", "hrrr", "ukmo", "aifs", "icon", "marine", "current"]
     os.makedirs(out, exist_ok=True)
     index = {"generated": int(time.time() * 1000), "region": REGION, "models": {}}
     for name in only:

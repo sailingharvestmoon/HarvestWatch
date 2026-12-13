@@ -11,15 +11,22 @@ on:
     # run first checks for model runs newer than the published maps and stops
     # within a minute or so when there are none.
     - cron: "17 * * * *"
-  workflow_dispatch: {}          # "Run workflow" button: always builds
+  workflow_dispatch:             # "Run workflow" button: always builds
+    inputs:
+      models:
+        description: "Test: build only these models (space-separated, e.g. icon ukmo) and publish nothing"
+        required: false
+        default: ""
 
 permissions:
   contents: read
   pages: write
   id-token: write
 
+# Builds of main queue one behind the other; a test build on another branch
+# runs alongside (it publishes nothing).
 concurrency:
-  group: wxmaps
+  group: wxmaps-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -34,25 +41,37 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install tools
-        run: pip install eccodes numpy scipy pillow
+        run: pip install eccodes numpy scipy pillow h5py
       - name: Anything new?
         id: check
         if: github.event_name != 'workflow_dispatch'
         run: python tools/wxmaps/build_maps.py --check
       - name: Build maps
         if: steps.check.outputs.skip != 'true'
-        run: python tools/wxmaps/build_maps.py site
+        env:
+          ONLY: ${{ inputs.models }}
+        run: python tools/wxmaps/build_maps.py site $ONLY
       - name: Size of what will be published
         if: steps.check.outputs.skip != 'true'
         run: du -sh site && ls site
+      # A test build is kept for a day, to look at.
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || inputs.models)
+        with:
+          name: maps-test
+          path: site
+          retention-days: 1
+      # Only a full build of main is published. A build of another branch, or
+      # of only some models, is a test: publishing it would replace the live
+      # maps with an incomplete set.
       - uses: actions/upload-pages-artifact@v3
-        if: steps.check.outputs.skip != 'true'
+        if: steps.check.outputs.skip != 'true' && github.ref == 'refs/heads/main' && !inputs.models
         with:
           path: site
 
   deploy:
     needs: build
-    if: needs.build.outputs.skip != 'true'
+    if: needs.build.outputs.skip != 'true' && github.ref == 'refs/heads/main' && !inputs.models
     runs-on: ubuntu-latest
     environment:
       name: github-pages
