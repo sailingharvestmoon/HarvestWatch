@@ -1395,6 +1395,27 @@ async function jobStations(e, st) {
 // zone in US waters, an offshore zone further out (NHC's cover the Bahamas
 // and the SW North Atlantic). From the NWS API's zone forecast; if that has
 // nothing, from the zone's section of the latest offshore forecast (OFF).
+// Anything issued more than MARINE_MAX_H ago is refused: NWS's per-zone file
+// for AMZ117 (the Bahamas) stopped updating in April 2022, and was shown as if
+// it were today's until Dec 2026.
+const MARINE_MAX_H = 36;
+const NWS_TZ = { UTC: 0, GMT: 0, AST: -4, ADT: -3, EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7,
+                 AKST: -9, AKDT: -8, HST: -10, SST: -11, CHST: 10 };
+const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+// "1114 AM EDT Tue Apr 5 2022" (a text product's issue line) or an ISO time -> ms; null if neither.
+export function nwsTime(s) {
+  s = String(s || '').trim();
+  const m = /^(\d{1,2})(\d{2}) ([AP])M ([A-Za-z]{3,4}) \w{3} (\w{3}) (\d{1,2}) (\d{4})$/.exec(s);
+  if (m) {
+    const off = NWS_TZ[m[4].toUpperCase()], mon = MONTHS[m[5]];
+    if (off === undefined || mon === undefined) return null;
+    const h = (+m[1] % 12) + (m[3] === 'P' ? 12 : 0);
+    return Date.UTC(+m[7], mon, +m[6], h - off, +m[2]);
+  }
+  const t = /^\d{4}-\d\d-\d\dT/.test(s) ? Date.parse(s) : NaN;
+  return Number.isNaN(t) ? null : t;
+}
+const marineOld = t => t !== null && Date.now() - t > MARINE_MAX_H * HOUR;
 async function jobMarine(e, st) {
   const now = Date.now();
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastMarine: now }, true);
@@ -1412,10 +1433,17 @@ async function jobMarine(e, st) {
         const fc = (await getJson(`https://api.weather.gov/zones/${type}/${id}/forecast`, hdr, 1)).properties || {};
         z.updated = fc.updated || '';
         z.periods = (fc.periods || []).map(x => ({ name: x.name, text: x.detailedForecast })).filter(x => x.text);
+        if (z.periods.length && marineOld(nwsTime(z.updated))) { notes.push(`${id} forecast: out of date (${z.updated})`); z.periods = []; }
       } catch (err) { notes.push(`${id} forecast: ${String(err.message || err).slice(0, 60)}`); }
       if (!z.periods.length) {
-        try { const o = await offshoreSection(e, id, notes); z.periods = o.periods; z.updated = o.updated || ''; if (!p.name && o.name) z.name = o.name; } catch (err) { notes.push(`${id} text: ${String(err.message || err).slice(0, 60)}`); }
+        try {
+          const o = await offshoreSection(e, id, notes, z.name);
+          z.periods = o.periods; z.updated = o.updated || '';
+          if (o.id && o.id !== id) { notes.push(`${id} is now ${o.id}`); z.id = o.id; }
+          if (o.name && (!p.name || o.id !== id)) z.name = o.name;
+        } catch (err) { notes.push(`${id} text: ${String(err.message || err).slice(0, 60)}`); }
       }
+      z.issuedMs = nwsTime(z.updated);
       if (z.periods.length) zones.push(z);
     }
   }
@@ -1423,11 +1451,12 @@ async function jobMarine(e, st) {
   if (!zones.length) {
     for (const [id, name, box] of OFF_ZONES) {
       if (lat < box[0] || lat > box[2] || lon < box[1] || lon > box[3]) continue;
-      try { const o = await offshoreSection(e, id, notes); if (o.periods.length) zones.push({ id, name: o.name || name, type: 'offshore', periods: o.periods, updated: o.updated || '' }); }
+      try { const o = await offshoreSection(e, id, notes, name); if (o.periods.length) zones.push({ id: o.id || id, name: o.name || name, type: 'offshore', periods: o.periods, updated: o.updated || '', issuedMs: nwsTime(o.updated) }); }
       catch (err) { notes.push(`${id} OFF text: ${String(err.message || err).slice(0, 60)}`); }
       if (zones.length) break;
     }
   }
+  // With nothing current found, the last good one stays; the app shows how old it is.
   if (zones.length) await fsWrite(e, `weather/${e.VESSEL_ID}-marine`, { data: JSON.stringify({ at: now, lat, lon, zones }), updatedAt: now }, false);
   // Why, kept for checking; with nothing found, try again in 20 min rather than 3 h.
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { marineNote: `${new Date(now).toISOString()} ${zones.length ? zones.map(z => z.id).join(',') : 'none'} ${notes.join(' | ')}`.slice(0, 900),
@@ -1454,29 +1483,43 @@ function ugcHas(line, id) {
   return false;
 }
 // The zone's part of a marine text product: its name and ".TODAY...text" periods.
-function parseZoneText(txt, id) {
+// By its id; failing that by its name (byName), in case NWS has renumbered it.
+const normName = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export function parseZoneText(txt, id, byName) {
   const lines = String(txt || '').replace(/\r/g, '').split('\n');
-  const i = lines.findIndex(l => /^[A-Z]{2}[ZC]\d{3}[->]/.test(l.trim()) && ugcHas(l, id));
+  const isUgc = l => /^[A-Z]{2}[ZC]\d{3}[->]/.test(l.trim());
+  const section = i => {
+    let j = i + 1; while (j < lines.length && /^[A-Z]{2}[ZC]?\d{3}[->]|^\d{3}[->]/.test(lines[j].trim())) j++;   // a UGC line can run on
+    const end = lines.findIndex((l, k) => k > i && l.trim() === '$$');
+    const sec = lines.slice(j, end < 0 ? lines.length : end);
+    return { sec, name: (sec.find(l => l.trim()) || '').trim().replace(/[-.\s]+$/, '') };
+  };
+  let i = lines.findIndex(l => isUgc(l) && ugcHas(l, id)), zid = id;
+  if (i < 0 && byName) {
+    i = lines.findIndex((l, k) => isUgc(l) && normName(section(k).name) === normName(byName));
+    if (i >= 0) zid = lines[i].trim().slice(0, 6);
+  }
   if (i < 0) return { periods: [] };
-  let j = i + 1; while (j < lines.length && /^[A-Z]{2}[ZC]?\d{3}[->]|^\d{3}[->]/.test(lines[j].trim())) j++;   // a UGC line can run on
-  const end = lines.findIndex((l, k) => k > i && l.trim() === '$$');
-  const sec = lines.slice(j, end < 0 ? lines.length : end);
-  const name = (sec.find(l => l.trim()) || '').trim().replace(/[-.\s]+$/, '');
+  const { sec, name } = section(i);
   const body = sec.join('\n'), periods = [];
   for (const m of body.split(/\n(?=\.[A-Z])/)) {
     const k = /^\.([^.\n][^\n]*?)\.\.\.([\s\S]*)$/.exec(m.trim()); if (k) periods.push({ name: k[1].trim(), text: k[2].replace(/\s+/g, ' ').trim() });
   }
-  return { name, periods };
+  return { id: zid, name, periods };
 }
-async function offshoreSection(e, id, notes) {
+async function offshoreSection(e, id, notes, name) {
   notes = notes || [];
-  // 1. the zone's own forecast file on NWS's text server
+  // 1. the zone's own forecast file on NWS's text server, if it's current
   for (const kind of ['offshore', 'coastal']) {
     try {
       const r = await fetch(`https://tgftp.nws.noaa.gov/data/forecasts/marine/${kind}/${id.slice(0, 2).toLowerCase()}/${id.toLowerCase()}.txt`, { headers: { 'User-Agent': e.NWS_UA } });
       if (!r.ok) { notes.push(`tgftp ${kind} ${r.status}`); continue; }
       const t = await r.text(), o = parseZoneText(t, id);
-      if (o.periods.length) { const iss = /\n(\d{3,4} [AP]M [A-Z]{3,4} \w{3} \w{3} \d{1,2} \d{4})/.exec(t); return { ...o, updated: iss ? iss[1] : '' }; }
+      if (o.periods.length) {
+        const iss = /\n(\d{3,4} [AP]M [A-Z]{3,4} \w{3} \w{3} \d{1,2} \d{4})/.exec(t), at = iss ? nwsTime(iss[1]) : null;
+        if (at === null || marineOld(at)) { notes.push(`tgftp ${kind}: out of date (${iss ? iss[1] : 'no issue time'})`); continue; }
+        return { ...o, updated: iss[1] };
+      }
       notes.push(`tgftp ${kind}: no periods`);
     } catch (err) { notes.push(`tgftp ${kind}: ${String(err.message || err).slice(0, 50)}`); }
   }
@@ -1488,10 +1531,10 @@ async function offshoreSection(e, id, notes) {
     for (const it of g) {
       const key = (it.issuingOffice || '') + (it.productCode || '') + (it.wmoCollectiveId || it.id);
       if (seen.has(key) || seen.size >= 14) continue; seen.add(key);
-      const prod = await getJson(`https://api.weather.gov/products/${it.id}`, hdr, 0), o = parseZoneText(prod.productText, id);
-      if (o.periods.length) return { ...o, updated: prod.issuanceTime || '' };
+      const prod = await getJson(`https://api.weather.gov/products/${it.id}`, hdr, 0), o = parseZoneText(prod.productText, id, name);
+      if (o.periods.length && !marineOld(nwsTime(prod.issuanceTime))) return { ...o, updated: prod.issuanceTime || '' };
     }
-    notes.push(`OFF: ${id} not in the latest ${seen.size}`);
+    notes.push(`OFF: ${id}${name ? ` (${name})` : ''} not in the latest ${seen.size}`);
   } catch (err) { notes.push(`OFF list: ${String(err.message || err).slice(0, 50)}`); }
   return { periods: [] };
 }

@@ -1399,7 +1399,8 @@ const DEF = {
   deadmanEnabled: true, deadmanDelayMin: 30, dailyPingEnabled: false, dailyPingHour: 8,
   bowOffsetEnabled: true, bowOffsetFt: 30, loaFt: 38, magVarDeg: 0,
   fcAlertEnabled: false, fcAlertWindKn: 25, fcAlertGustKn: 33, fcAlertPressHpa: 4, fcAlertHours: 48, fcAlertModels: 2,
-  briefPushEnabled: false, briefHour: 7
+  briefPushEnabled: false, briefHour: 7,
+  loudEnabled: false, loudAis: true, loudWind: false, loudSwing: false, loudAwa: false, loudRetrySec: 30, loudExpireMin: 60
 };
 function C(k) {
   const f = S.cfg[k];
@@ -2361,6 +2362,17 @@ const ALERTS = [
       { k: 'aisTcpaMin', label: 'Only if closing within', min: 2, max: 90, step: 1, unit: 'min' }],
     summary: () => `${C('aisWarnM')} m warning · ${C('aisCollisionM')} m collision`,
     now: () => { const n = aisRows().length; return S.ais ? `${n} target${n === 1 ? '' : 's'} within 2 km` : ''; } },
+  { id: 'loud', icon: '📣', name: 'Loud phone alarm', en: 'loudEnabled',
+    desc: 'An ntfy push on an iPhone is one short sound, easy to sleep through, and the silent switch or a Focus mutes it. This sends anchor drag (and whatever you tick above) through the Pushover app as well, as an emergency: an iPhone Critical Alert that sounds through the silent switch and Do Not Disturb, again and again until someone taps Acknowledge. Each alarm sounds once at a time; a drag still going on sounds again with the next "still dragging" after you acknowledge. It stops by itself when the boat is back inside, the alarm clears, you snooze, or you end the watch. The boat sends it, so it needs the Pi and its internet; the ntfy pushes still go out as before.',
+    fields: [
+      { k: 'loudAis', label: 'Also for AIS: a vessel closing', check: true },
+      { k: 'loudWind', label: 'Also for wind and gusts', check: true },
+      { k: 'loudSwing', label: 'Also for a big swing', check: true },
+      { k: 'loudAwa', label: 'Also for lying off the wind', check: true },
+      { k: 'loudRetrySec', label: 'Sound again every', min: 30, max: 300, step: 30, unit: 's', int: true },
+      { k: 'loudExpireMin', label: 'Keep sounding for up to', min: 10, max: 180, step: 10, unit: 'min', int: true }],
+    summary: () => ['anchor drag', C('loudAis') && 'AIS', C('loudWind') && 'wind', C('loudSwing') && 'swing', C('loudAwa') && 'off the wind'].filter(Boolean).join(' · '),
+    now: () => loudStatus() },
   { id: 'fcst', icon: '🌦️', name: 'Forecast warnings', en: 'fcAlertEnabled', always: true,
     desc: 'Hear about Sunday\'s front on Friday. After each hourly forecast the weather worker checks the next hours at the forecast spot (the boat, or the place picked for the forecast) for strong wind, gusts, thunderstorms or pressure falling fast, by at least the number of models set here. It pushes once per event, and again only if the event moves by half a day or gets 5 kn (3 hPa) worse. The push goes out from the boat (ntfy refuses Cloudflare too often), and is tried again until the event starts; the cloud sends it only if the boat can\'t. Works whether or not the anchor watch is on.',
     fields: [
@@ -2421,6 +2433,27 @@ function pushStatus(kind) {
   if (Date.now() < (m.until || 0)) return err ? `Still trying, last try ${ago(err.errAt)}: ${err.err}` : `Waiting to be sent (queued ${ago(m.at)})`;
   return `Not sent: ${err ? err.err : 'neither the boat nor the cloud got to it'} (${name})`;
 }
+// The loud phone alarm as the boat last reported it (health guardLoud, from guard.py).
+function loudStatus() {
+  let L = null;
+  try { L = JSON.parse(str(S.health && S.health.guardLoud)); } catch (e) {}
+  if (!L) return C('loudEnabled') ? 'The boat hasn\'t reported on it yet' : '';
+  if (!L.ready) return L.ready === false ? `Not set up on the boat: ${L.why}` : 'The boat is checking its Pushover keys';
+  const x = L.last;
+  if (!x) return `Ready: ${L.why}`;
+  const what = x.test ? 'Test' : x.title;
+  if (x.err && !x.cancel) return `${what}: not sent (${ago(x.at)}): ${x.err}`;
+  if (x.ack) return `${what}: acknowledged ${ago(x.ack)}${x.by ? ' on ' + x.by : ''}`;
+  if (x.cancel) return `${what}: stopped ${ago(x.cancel)} (${x.why})`;
+  if (x.expired) return `${what}: nobody acknowledged it; it stopped ${ago(x.expired)}`;
+  return `${what}: sounding since ${ago(x.at)}`;
+}
+async function testLoud() {
+  const b = $('loudTestBtn'); if (b) b.disabled = true;
+  const ok = await writeAlarms({ loudTestAt: fI(Date.now()) });
+  if (b) b.disabled = false;
+  toast(ok ? 'Sent to the boat: the phone should sound within a minute' : 'Could not reach the cloud — not sent', 5000);
+}
 function alertStatus(a) {
   const enabled = a.en ? C(a.en) : true;
   if (!enabled) return ['off', 'Off'];
@@ -2480,6 +2513,7 @@ function openAlertPage(id) {
   const nowTxt = a.now ? a.now() : '';
   const [cls, lbl] = alertStatus(a);
   const fields = a.fields.map(f => {
+    if (f.check) return `<label class="field" style="display:flex;align-items:center;gap:12px;"><span style="flex:1">${f.label}</span><span class="switch"><input type="checkbox" id="ap_${f.k}"${C(f.k) ? ' checked' : ''}><span></span></span></label>`;
     const v = f.local ? P[f.k] : C(f.k);
     const dv = f.hour ? String(v).padStart(2, '0') : v;
     return `<div class="field">
@@ -2488,6 +2522,16 @@ function openAlertPage(id) {
       <div class="range-ends"><span>${f.min}</span><span>${f.max}</span></div></div>`;
   }).join('');
   let extra = '';
+  if (a.id === 'loud') {
+    extra = `<button class="btn block" id="loudTestBtn" style="margin-top:14px;" onclick="testLoud()">📣 Send a test alarm</button>
+      <div class="section-title">Setting it up (once)</div>
+      <div class="card pad"><ol class="note" style="margin:0;padding-left:18px;line-height:1.5;">
+        <li>Install <b>Pushover</b> from the App Store (a free 30-day trial, then a one-off purchase) and make an account. Both phones can sign in to the same account.</li>
+        <li>In Pushover's settings, turn on <b>Critical Alerts</b> and allow them when the iPhone asks.</li>
+        <li>On pushover.net, copy <b>Your User Key</b>, then <b>Create an Application</b> (name it Harvest Moon) and copy its <b>API Token</b>.</li>
+        <li>On the Pi: <code>sudo nano /etc/harvest-moon/ntfy.env</code>, add <code>PUSHOVER_TOKEN=</code> and <code>PUSHOVER_USER=</code> lines, then <code>sudo systemctl restart guard</code>.</li>
+        <li>Switch this on, Save, and tap <b>Send a test alarm</b> with the phone on silent.</li></ol></div>`;
+  }
   if (a.id === 'ais') {
     const t = aisRows();
     extra = `<div class="section-title">Targets near the boat</div><div class="list">${t.length ? t.map(x => `<div class="row"><div class="txt"><b>${esc(x.who)}</b><small>${x.rng} m · bearing ${x.brg}°${x.sog ? ' · ' + esc(x.sog) + ' kn' : ''}${x.cpa ? ' · closest ' + esc(x.cpa) + ' m' : ''}</small></div></div>`).join('') : '<div class="row"><div class="txt"><small>None within 2 km</small></div></div>'}</div>`;
@@ -2497,7 +2541,7 @@ function openAlertPage(id) {
     ${a.en ? `<p class="note" style="margin:-4px 4px 12px;">Switch at top right turns this alert on or off. Tap Save to send it${a.always ? '' : ' to the boat'}.</p>` : `<p class="note" style="margin:-4px 4px 12px;">Always on while the anchor watch runs — to stop it, end the watch on the Anchor tab.</p>`}
     <div class="card">${fields}</div>
     <p class="note" style="margin:12px 4px 0;">${a.desc}</p>${extra}`;
-  a.fields.forEach(f => $('ap_' + f.k).addEventListener('input', e => {
+  a.fields.filter(f => !f.check).forEach(f => $('ap_' + f.k).addEventListener('input', e => {
     const v = +e.target.value;
     $('apo_' + f.k).textContent = f.hour ? String(v).padStart(2, '0') : v;
     if (f.k === 'radius' && L_.circle) L_.circle.setRadius(v * M_PER_FT);
@@ -2510,6 +2554,7 @@ async function saveAlertPage() {
   const fields = {};
   if (a.en) fields[a.en] = fB($('apSwitch').checked);
   for (const f of a.fields) {
+    if (f.check) { fields[f.k] = fB($('ap_' + f.k).checked); continue; }
     const v = +$('ap_' + f.k).value;
     if (f.local) { P[f.k] = v; savePrefs(); continue; }
     fields[f.k] = f.int ? fI(v) : fD(v);
@@ -3156,6 +3201,28 @@ function bahHtml(B, here, open) {
     + `<small class="note">Issued ${Pb.issued ? bahWhen(Pb.issued) : '—'}</small></div>`;
   return h + `<p class="note" style="margin-top:10px">From the Bahamas Department of Meteorology (<a href="https://met.gov.bs/forecasts" target="_blank" rel="noopener">met.gov.bs</a>), checked hourly (fetched ${ago(B.at)}).</p></div>`;
 }
+// When an NWS forecast was issued: "1114 AM EDT Tue Apr 5 2022" (text) or ISO -> ms, null if neither.
+function nwsMs(s) {
+  s = String(s || '').trim();
+  const m = /^(\d{1,2})(\d{2}) ([AP])M ([A-Za-z]{3,4}) \w{3} (\w{3}) (\d{1,2}) (\d{4})$/.exec(s);
+  if (m) {
+    const off = { UTC: 0, GMT: 0, AST: -4, ADT: -3, EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7, AKST: -9, AKDT: -8, HST: -10 }[m[4].toUpperCase()];
+    const mon = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[5]) / 3;
+    if (off === undefined || mon < 0 || mon % 1) return null;
+    return Date.UTC(+m[7], mon, +m[6], (+m[1] % 12) + (m[3] === 'P' ? 12 : 0) - off, +m[2]);
+  }
+  const t = /^\d{4}-\d\d-\d\dT/.test(s) ? Date.parse(s) : NaN;
+  return isNaN(t) ? null : t;
+}
+const MF_OLD_H = 36;   // NWS marine forecasts come out every 6 hours or so: older than this, something's wrong
+function mfZone(z) {
+  const t = z.issuedMs || nwsMs(z.updated), old = t && Date.now() - t > MF_OLD_H * 3600000;
+  const when = t ? new Date(t).toLocaleString('en-US', old ? { month: 'short', day: 'numeric', year: 'numeric' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : z.updated;
+  const head = `<div class="section-title">${z.type === 'offshore' ? 'Offshore waters' : 'Coastal waters'} · ${esc(z.id)}</div>`
+    + `<div class="card pad mf-zone"><b>${esc(z.name)}</b><span class="note"${old ? ' style="color:var(--warn)"' : ''}>${when ? `Issued ${esc(when)}${t && !old ? ` (${ago(t)})` : ''} · ` : ''}NOAA / National Weather Service</span>`;
+  if (old) return head + `<div class="mf-p"><p class="note">Out of date, so not shown: this is the newest forecast NWS has for this zone, and it was issued ${esc(when)}. ${BR.bah && inBahamas(BR.m.lat, BR.m.lon) ? 'Use the Bahamas Met forecast above.' : ''}</p></div></div>`;
+  return head + z.periods.map(x => `<div class="mf-p"><h4>${esc(x.name)}</h4><p>${esc(x.text)}</p></div>`).join('') + '</div>';
+}
 function paintMarine() {
   const el = $('mfBox'); if (!el) return;
   const M = BR.m, B = BR.bah;
@@ -3163,9 +3230,7 @@ function paintMarine() {
   const tg = forecastTarget(), bp = fcPosition(), here = tg && inBahamas(tg.lat, tg.lon) ? tg : bp && inBahamas(bp.lat, bp.lon) ? bp : null;
   const bah = B ? `<div class="section-title">Bahamas Met${here ? ' · ' + bahRegionFor(here.lat, here.lon) : ''}</div>` + bahHtml(B, here, false) : '';
   if (!M || !M.zones || !M.zones.length) { el.innerHTML = (here ? bah : '') + '<div class="card pad"><p class="note">No NWS marine forecast yet. The weather worker fetches the forecast for the boat\'s marine zone every 3 hours.</p></div>' + (here ? '' : bah); return; }
-  el.innerHTML = (here ? bah : '') + M.zones.map(z => `<div class="section-title">${z.type === 'offshore' ? 'Offshore waters' : 'Coastal waters'} · ${esc(z.id)}</div>`
-    + `<div class="card pad mf-zone"><b>${esc(z.name)}</b><span class="note">${z.updated ? 'Issued ' + esc(isNaN(Date.parse(z.updated)) ? z.updated : new Date(z.updated).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })) + ' · ' : ''}NOAA / National Weather Service</span>`
-    + z.periods.map(x => `<div class="mf-p"><h4>${esc(x.name)}</h4><p>${esc(x.text)}</p></div>`).join('') + '</div>').join('')
+  el.innerHTML = (here ? bah : '') + M.zones.map(mfZone).join('')
     + `<p class="note" style="margin:10px 4px 0">The official forecast for the marine zone the boat is in, checked every 3 hours (fetched ${ago(M.at)}). It is what NOAA broadcasts on VHF and NAVTEX.</p>`
     + (here ? '' : bah);
 }

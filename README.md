@@ -43,7 +43,7 @@ Michael DataHub Files/
 | `pi/home/harvestmoon/polar/polar_build.py` | `/home/harvestmoon/polar/polar_build.py` | run by hand | — |
 | `pi/home/harvestmoon/camera/camera.py` | `/home/harvestmoon/camera/camera.py` | `camera` | `sudo systemctl restart camera` |
 | `pi/etc/systemd/system/*.service` | `/etc/systemd/system/` | — | `sudo systemctl daemon-reload` then restart that unit |
-| `pi/etc/harvest-moon/ntfy.env.example` | template for `/etc/harvest-moon/ntfy.env` (secret, never stored here) | read by `guard` | `sudo systemctl restart guard` |
+| `pi/etc/harvest-moon/ntfy.env.example` | template for `/etc/harvest-moon/ntfy.env` (secret, never stored here): ntfy, and the optional Pushover keys for the loud phone alarm | read by `guard` | `sudo systemctl restart guard` |
 | `pi/home/harvestmoon/lib/fsauth.py` | `/home/harvestmoon/lib/fsauth.py` | imported by sensors, guard, camera | restart those three |
 | `pi/home/harvestmoon/lib/magvar.py` | `/home/harvestmoon/lib/magvar.py` | imported by sensors, guard, frame (magnetic variation from the World Magnetic Model; the Vesper sends none) | restart those three (the auto-updater won't on its own). Check by hand: `python3 ~/lib/magvar.py 36.95 -76.30` |
 | `pi/home/harvestmoon/lib/rulecheck.py` | `/home/harvestmoon/lib/rulecheck.py` | run by hand (tests the database rules) | — |
@@ -52,7 +52,7 @@ Michael DataHub Files/
 What each service does:
 
 - **sensors** — reads the Vesper (192.168.1.167:39150) and posts wind/depth/temp/speed/heading to `telemetry/`, and GPS + bow position to `vessels/` every 60 s.
-- **guard** — the main anchor watcher (every 10 s): drag, swing, wind/gust, lying off the wind, AIS; sends ntfy alerts from the boat; runs the dead-man's-switch offline alert. Also sends the weather worker's pushes (Daily Briefing, forecast warnings) from the boat: it checks `weather/harvest-moon-outbox` every minute (see *Pushes from the weather worker* below).
+- **guard** — the main anchor watcher (every 10 s): drag, swing, wind/gust, lying off the wind, AIS; sends ntfy alerts from the boat; runs the dead-man's-switch offline alert. Also sends the weather worker's pushes (Daily Briefing, forecast warnings) from the boat: it checks `weather/harvest-moon-outbox` every minute (see *Pushes from the weather worker* below). And, if set up, the **loud phone alarm** (below).
 - **weather** — NWS forecast/obs, NOAA tides, sun/moon → `weather/` every 30 min; the seven model forecasts (ECMWF, GFS, UKMO, ICON, NAM, HRRR, AIFS, plus waves) from Open-Meteo → `weather/harvest-moon-forecast` every hour, or within a minute when the app's ↻ Refresh asks.
 - **wxgrid** — pulls forecast map grids (~225 points) for the area the app's Maps view is showing, for just the models on screen, and keeps them fresh every 6 h while someone has looked in the last 2 days → `weather/harvest-moon-grid-<model>`. The app asks for a new area via `weather/harvest-moon-gridview` when you pan or zoom off the data. Each new area costs ~225 of Open-Meteo's 10,000 free daily calls per model shown.
 - **frame** — drives the e-ink display (photos / dashboard / info screen), mode set from the app's Boat tab. Its side buttons set the boat state for the polar logger: A Sailing, B Motoring, C Anchored, D Redraw (saved in `/var/lib/harvest-moon/boat_state.json`; shown top right on the dashboard). The state can also be set from the app's Instruments tab, and switches itself when she moves off or stays put (`polar/boatstate.py`); the newest change wins.
@@ -174,6 +174,33 @@ happened to the last one shows in the app: Alerts → Daily briefing / Forecast 
 plain JSON document — position, instruments, weather/tides/sun/moon, the 7-model forecast, anchor watch, AIS, swing
 track, watcher health and settings — each section with `at` / `ageMin`. Public, read-only, CORS-open.
 `?only=position,instruments,weather` picks sections (also `forecast`, `anchorWatch`, `ais`, `track`, `health`, `settings`); `?pretty=1` indents it.
+
+## Loud phone alarm (Pushover)
+
+An ntfy push on an iPhone is one short sound: easy to sleep through, and the silent switch or a Focus mutes it.
+`guard` can also send anchor drag (and, if ticked in the app, AIS, wind and gusts, a big swing, lying off the wind)
+through **Pushover** as an *emergency*: an iPhone Critical Alert that sounds through the silent switch and Do Not
+Disturb, again every 30 s (app: *Sound again every*) until someone taps Acknowledge, for up to an hour (*Keep sounding
+for up to*). The ntfy pushes still go out as before.
+
+- One loud alarm per kind at a time. After an acknowledgement, a drag that is still going on sounds again with the
+  next "STILL DRAGGING" (every `renotifyMin`, 10 min), no sooner than 10 min after the acknowledgement.
+- It stops on the phone by itself (cancelled through Pushover) when the boat is back inside, the alarm clears, the
+  watch is snoozed or ended. A failed send is tried again every 30 s while the alarm lasts (up to 15 min).
+- It runs on its own thread in `guard`, so Pushover can never hold up the 10-second anchor check. Its state goes out
+  with the heartbeat (`guardLoud` in `health/harvest-moon`) and shows in the app: Alerts → Loud phone alarm ("Ready: 2
+  devices…", "sounding since…", "acknowledged 4m ago on …", "not set up on the boat…").
+- The keys stay on the Pi, never in Firestore (which anyone can read).
+
+**Setting it up:** install Pushover on the iPhone(s) (30-day free trial, then a one-off purchase; both phones can sign
+in to one account), turn on **Critical Alerts** in its settings. On pushover.net copy *Your User Key* and *Create an
+Application* (Harvest Moon) for an *API Token*. On the Pi, add to `/etc/harvest-moon/ntfy.env`:
+
+    PUSHOVER_TOKEN=a...
+    PUSHOVER_USER=u...
+
+then `sudo systemctl restart guard`. In the app: Alerts → Loud phone alarm → switch on, Save, **Send a test alarm**
+(a 5-minute test, with the phone on silent). `PUSHOVER_SOUND` picks the sound (default `persistent`, a long one).
 
 ## Cloudflare worker
 
