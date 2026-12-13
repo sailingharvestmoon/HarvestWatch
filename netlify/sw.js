@@ -45,6 +45,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('message', e => {
   if (e.data && e.data.hw === 'saving') savingUntil = e.data.on ? Date.now() + 15 * 60000 : 0;
+  if (e.data && e.data.hw === 'retry') offlineUntil = 0;           // the app's Refresh, or the phone says it's online again
 });
 
 async function savedCopy() {
