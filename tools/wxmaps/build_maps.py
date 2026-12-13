@@ -746,6 +746,10 @@ def dwd_listing(url, n=30):
     names = re.findall(r'href="([^"?/][^"]*)"', t)
     return url + " holds " + (", ".join(names[:n]) or "nothing: " + t[:200].replace("\n", " ")) + (" ..." if len(names) > n else "")
 
+CHECK_PLACES = [("Nassau", 25.06, -77.35), ("Miami", 25.77, -80.19), ("Havana", 23.13, -82.38), ("San Juan", 18.47, -66.11),
+                ("Bermuda", 32.30, -64.78), ("New York", 40.71, -74.01), ("Boston", 42.36, -71.06),
+                ("Chicago", 41.88, -87.63), ("Houston", 29.76, -95.37), ("Kansas", 39.0, -99.0)]
+
 def _build_whole(name, cfg, out_dir):
     """UKMO and ICON: the same output as _build_model, from whole-field files."""
     run = pick_run(cfg)
@@ -804,10 +808,17 @@ def _build_whole(name, cfg, out_dir):
         if "cape" in S: o["ce"] = S["cape"]
         prev_f = f
         if not shown and "ws" in o:
-            # One line to check against the forecast table: the first step at the boat's usual waters.
-            j, i = int(np.argmin(np.abs(lats - 25.35))), int(np.argmin(np.abs(lons + 76.49)))
+            # A check in the log, for the first step: everything at the boat's usual
+            # waters (to compare with the forecast table), and the air temperature
+            # and pressure at places far apart, which show at once if the grid
+            # has landed in the wrong place.
+            at = lambda la, lo: (int(np.argmin(np.abs(lats - la))), int(np.argmin(np.abs(lons - lo))))
+            j, i = at(25.35, -76.49)
             bits = [f"{k} {o[k][j, i]:.1f}" for k in ("ws", "wd", "wg", "pr", "cc", "ps", "ta", "ce") if k in o]
             print(f"{name}: {vt:%d %b %H}z at 25.35N 76.49W: " + ", ".join(bits), flush=True)
+            for k in ("ta", "ps"):
+                if k in o:
+                    print(f"{name}: {vt:%d %b %H}z {k}: " + ", ".join(f"{p} {o[k][at(la, lo)]:.0f}" for p, la, lo in CHECK_PLACES), flush=True)
             shown = True
         for k, a in o.items():
             write_png(os.path.join(mdir, f"{k}_{ti}.png"), quantize(a, k, name))
