@@ -750,9 +750,19 @@ def _build_whole(name, cfg, out_dir):
     if run is None:
         print(f"{name}: no complete run found", flush=True)
         if cfg["src"] == "dwd":                  # say what the server does have
-            for u in ("https://opendata.dwd.de/weather/nwp/", "https://opendata.dwd.de/weather/nwp/icon/", f"{DWD_ICON}/",
-                      f"{DWD_ICON}/12/", f"{DWD_ICON}/12/{ICON_FIELDS['u'].lower()}/"):
+            for u in ("https://opendata.dwd.de/weather/nwp/v1/",):
                 print(f"{name}: " + dwd_listing(u, 40), flush=True)
+            try:                                # DWD's list of every file it serves
+                import bz2
+                log = bz2.decompress(get_once("https://opendata.dwd.de/weather/nwp/content.log.bz2", timeout=120)).decode("utf-8", "ignore").splitlines()
+                print(f"{name}: content.log has {len(log)} lines; first: {log[:3]}", flush=True)
+                hits = [l for l in log if "icon" in l.lower() and ("u_10m" in l.lower() or "clat" in l.lower())]
+                print(f"{name}: {len(hits)} ICON u_10m/clat lines, e.g.:", flush=True)
+                for l in hits[:6] + hits[-6:]: print(f"{name}:   {l}", flush=True)
+                tops = sorted(set("/".join(l.split("|")[0].split("/")[:6]) for l in log if "icon" in l.lower()))
+                print(f"{name}: ICON folders: {tops[:40]}", flush=True)
+            except Exception as e:
+                print(f"{name}: content.log: {e}", flush=True)
         return None
     d, hh = run.strftime("%Y%m%d"), run.hour
     print(f"{name}: run {d} {hh:02d}z, {len(cfg['steps'])} steps", flush=True)
