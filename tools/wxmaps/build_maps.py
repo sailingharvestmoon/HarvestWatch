@@ -756,11 +756,18 @@ def _build_whole(name, cfg, out_dir):
                 import bz2
                 log = bz2.decompress(get_once("https://opendata.dwd.de/weather/nwp/content.log.bz2", timeout=120)).decode("utf-8", "ignore").splitlines()
                 print(f"{name}: content.log has {len(log)} lines; first: {log[:3]}", flush=True)
-                hits = [l for l in log if "icon" in l.lower() and ("u_10m" in l.lower() or "clat" in l.lower())]
-                print(f"{name}: {len(hits)} ICON u_10m/clat lines, e.g.:", flush=True)
-                for l in hits[:6] + hits[-6:]: print(f"{name}:   {l}", flush=True)
-                tops = sorted(set("/".join(l.split("|")[0].split("/")[:6]) for l in log if "icon" in l.lower()))
-                print(f"{name}: ICON folders: {tops[:40]}", flush=True)
+                models = sorted(set(l.split("/")[3] for l in log if l.startswith("./v1/m/")))
+                print(f"{name}: models: {models}", flush=True)
+                for mdl in [m for m in models if m in ("icon", "icon-global", "icon-glo") or m.startswith("icon") and "eps" not in m and "d2" not in m and "eu" not in m and "art" not in m]:
+                    rows = [l for l in log if l.startswith(f"./v1/m/{mdl}/")]
+                    pat = sorted(set(re.sub(r"\d", "9", l.split("|")[0]) for l in rows))
+                    print(f"{name}: {mdl}: {len(rows)} files, {len(pat)} path shapes: {pat[:12]}", flush=True)
+                    for prm in ("U_10M", "VMAX_10M", "TOT_PREC", "CLCT", "PMSL", "T_2M", "CAPE_ML", "CLAT", "CLON"):
+                        r = [l for l in rows if f"/p/{prm}/" in l]
+                        runs = sorted(set(l.split("/r/")[1].split("/")[0] for l in r)) if r else []
+                        last = [l for l in r if runs and f"/r/{runs[-1]}/" in l]
+                        steps = sorted(int(m.group(1)) for m in (re.search(r"PT(\d+)H", l) for l in last) if m)
+                        print(f"{name}:   {prm}: runs {runs[-4:]}, newest has {len(steps)} steps {steps[:3]}..{steps[-3:]}, e.g. {last[:1]}", flush=True)
             except Exception as e:
                 print(f"{name}: content.log: {e}", flush=True)
         return None
