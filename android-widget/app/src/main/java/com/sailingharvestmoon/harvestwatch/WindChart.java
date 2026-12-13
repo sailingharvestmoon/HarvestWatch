@@ -82,6 +82,10 @@ final class WindChart {
         txt.setTextSize(9.5f * dp);
 
         float top = 24 * dp;              // arrows and speeds above the bars
+        boolean storms = false;
+        for (int k = 0; k < n && code != null; k++) if (val(code, i0 + k) >= 95) storms = true;
+        float boltY = top + 9 * dp;       // a row of its own for the storm marks, under the speeds
+        if (storms) top += 12 * dp;
         float bottom = h - 12 * dp;       // hour labels below
         float barArea = bottom - top;
         float slot = (float) w / n;
@@ -125,19 +129,28 @@ final class WindChart {
                 p.setColor(bandColor(s));
                 cv.drawRect(x0, (float) (bottom - s / max * barArea), x1, bottom, p);
             }
-            if (!Double.isNaN(g) && g > s) {
-                float y = (float) (bottom - g / max * barArea);
-                cv.drawLine(x0, y, x1, y, tick);
-            }
             if (val(rain, i0 + k) >= 0.3) cv.drawLine(x0, bottom - 1.25f * dp, x1, bottom - 1.25f * dp, rainP);
             if (val(code, i0 + k) >= 95) {
                 Paint bolt = new Paint(txt);
                 bolt.setColor(0xFFE2A63C);
                 bolt.setTypeface(Typeface.DEFAULT_BOLD);
-                float y = Double.isNaN(g) ? bottom - barArea / 2 : (float) (bottom - Math.max(g, s) / max * barArea) - 2 * dp;
-                cv.drawText("ϟ", (x0 + x1) / 2, Math.max(top + 8 * dp, y), bolt);   // ϟ
+                cv.drawText("\u03df", (x0 + x1) / 2, boltY, bolt);   // the storm mark
             }
         }
+        // the gusts: one continuous line through the hours, broken only where a model has no value
+        tick.setStyle(Paint.Style.STROKE);
+        tick.setStrokeJoin(Paint.Join.ROUND);
+        tick.setStrokeCap(Paint.Cap.ROUND);
+        Path gust = new Path();
+        boolean pen = false;
+        for (int k = 0; k < n; k++) {
+            double g = val(wg, i0 + k), s = val(ws, i0 + k);
+            if (Double.isNaN(g)) { pen = false; continue; }
+            float x = (k + 0.5f) * slot, y = (float) (bottom - Math.max(g, Double.isNaN(s) ? g : s) / max * barArea);
+            if (pen) gust.lineTo(x, y); else gust.moveTo(x, y);
+            pen = true;
+        }
+        cv.drawPath(gust, tick);
         // the grid's labels on top of the bars
         for (int kn = 10; kn < max; kn += 10) {
             float y = (float) (bottom - kn / max * barArea);
