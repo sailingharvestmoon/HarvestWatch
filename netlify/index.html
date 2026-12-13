@@ -3444,8 +3444,9 @@ function vaGraph(H, models) {
   const path = pts => { let d = '', prev = null; for (const [t, v] of pts) { if (v === null || v !== v) { prev = null; continue; } d += (prev !== null && t - prev <= 2 * 3600000 ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(v).toFixed(1); prev = t; } return d; };
   for (const m of models) svg += `<path d="${path(H.map(h => [h.t, h.f && h.f[m.id] ? h.f[m.id][0] : null]))}" fill="none" stroke="${m.id === 'ecmwf' ? '#8a94a0' : m.bg}" stroke-width="1.6" opacity=".9"/>`;
   svg += `<path d="${path(H.map(h => [h.t, h.ws]))}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
-  return svg + '</svg><div class="dash-key"><span><i style="background:var(--ink)"></i>Measured at the boat</span>'
-    + models.map(m => `<span><i style="background:${m.id === 'ecmwf' ? '#8a94a0' : m.bg}"></i>${m.label}</span>`).join('') + '<span>knots</span></div>';
+  // the key's swatches are lines (a top border), so they take the colour as border-top-color
+  return svg + '</svg><div class="dash-key"><span><i style="border-top-color:var(--ink)"></i>Measured at the boat</span>'
+    + models.map(m => `<span><i style="border-top:2px solid ${m.id === 'ecmwf' ? '#8a94a0' : m.bg}"></i>${m.label}</span>`).join('') + '<span>knots</span></div>';
 }
 
 // ═══ FORECAST DASHBOARD ════════════════════════════════════════════
