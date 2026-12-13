@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Harvest Watch</string>
+    <string name="widget_name">Harvest Watch forecast</string>
+    <string name="widget_description">Wind for the next 24 hours, the Daily Briefing, the marine forecast and forecast warnings</string>
+</resources>

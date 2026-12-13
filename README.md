@@ -20,6 +20,8 @@ Michael DataHub Files/
 ├── cloudflare-worker/      ← the cloud backup watcher (paste into Cloudflare)
 ├── firebase/               ← Firestore security rules (paste into Firebase console)
 ├── wix/                    ← "conditions aboard" widget for the Wix site
+├── widget/                 ← the iPhone widget (Scriptable)
+├── android-widget/         ← the Android forecast widget (GitHub builds it: see its README)
 ├── docs/                   ← design notes, screenshots
 ├── data/                   ← data pulled off the Pi (polar logs) — not code
 └── archive/                ← old versions, backups, full Pi snapshots. Nothing here is live.

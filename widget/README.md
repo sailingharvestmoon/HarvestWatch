@@ -1,5 +1,7 @@
 # Harvest Watch widget (iPhone)
 
+For Android, see `android-widget/README.md`: a forecast widget built by GitHub.
+
 A Home Screen and Lock Screen widget, run by the free **Scriptable** app.
 The script is `widget/harvest-watch-widget.js` in this repo (not part of the app).
 

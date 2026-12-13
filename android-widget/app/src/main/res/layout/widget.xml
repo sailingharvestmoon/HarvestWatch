@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Filled in by ForecastWidget.java. The sections (s1..s7) are shown in order, as many
+     as fit the widget's height; the rest are hidden. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_bg"
+    android:paddingStart="12dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:id="@+id/header"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/place"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textColor="@color/w_ink"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:text="@string/app_name" />
+
+        <TextView
+            android:id="@+id/updated"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:singleLine="true"
+            android:paddingStart="6dp"
+            android:textColor="@color/w_muted"
+            android:textSize="11sp" />
+
+        <ImageView
+            android:id="@+id/refresh"
+            android:layout_width="28dp"
+            android:layout_height="24dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="2dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_refresh"
+            android:contentDescription="Refresh" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/alert"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:textColor="@color/w_bad"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/now"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="@color/w_ink"
+        android:textSize="12sp"
+        android:text="Loading the forecast…" />
+
+    <ImageView
+        android:id="@+id/chart"
+        android:layout_width="match_parent"
+        android:layout_height="76dp"
+        android:layout_marginTop="2dp"
+        android:scaleType="fitXY"
+        android:contentDescription="Wind, next 24 hours"
+        android:visibility="gone" />
+
+    <TextView android:id="@+id/s1" style="@style/WidgetSection" />
+    <TextView android:id="@+id/s2" style="@style/WidgetSection" />
+    <TextView android:id="@+id/s3" style="@style/WidgetSection" />
+    <TextView android:id="@+id/s4" style="@style/WidgetSection" />
+    <TextView android:id="@+id/s5" style="@style/WidgetSection" />
+    <TextView android:id="@+id/s6" style="@style/WidgetSection" />
+    <TextView android:id="@+id/s7" style="@style/WidgetSection" />
+</LinearLayout>

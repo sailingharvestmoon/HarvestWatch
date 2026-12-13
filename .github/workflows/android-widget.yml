@@ -1,0 +1,88 @@
+# Harvest Watch - Android forecast widget
+# Builds the widget app (android-widget/) whenever it changes and publishes it as the
+# release "android-widget", so the newest copy is always at
+#   https://github.com/sailingharvestmoon/HarvestWatch/releases/download/android-widget/HarvestWatch-widget.apk
+# Then runs it on an Android emulator and adds pictures of the widget to that release.
+# Nothing here touches the boat, the Pi or the app.
+name: Android widget
+
+on:
+  push:
+    paths:
+      - "android-widget/**"
+      - ".github/workflows/android-widget.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-widget
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build
+        working-directory: android-widget
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Name it
+        run: cp android-widget/app/build/outputs/apk/release/app-release.apk HarvestWatch-widget.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: HarvestWatch-widget.apk
+      - name: Publish (release "android-widget")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-widget --yes --cleanup-tag || true
+          cat > notes.md <<NOTES
+          The Harvest Watch forecast widget for Android home screens (build ${GITHUB_RUN_NUMBER}, from ${GITHUB_REF_NAME} ${GITHUB_SHA::7}).
+
+          **Install:** on the Android phone, tap **HarvestWatch-widget.apk** below, then Open. If Android asks, allow your browser to install apps. Then touch and hold the home screen → Widgets → Harvest Watch.
+
+          A new version installs over the old one the same way; the widget stays where it is.
+          Full instructions: android-widget/README.md in the repo.
+          NOTES
+          gh release create android-widget HarvestWatch-widget.apk --target "$GITHUB_SHA" \
+            --title "Harvest Watch Android widget" --notes-file notes.md
+
+  screenshots:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pictures on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android-widget/ci/screens.sh HarvestWatch-widget.apk shots
+      - name: Add them to the release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la shots || exit 0
+          gh release upload android-widget shots/* --clobber

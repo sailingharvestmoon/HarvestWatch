@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The app's own signing key (app/harvestwatch-widget.jks). Android installs an update
+// only if it is signed with the same key as the copy on the phone, so every build uses
+// this one. It signs nothing but this widget (see android-widget/README.md).
+android {
+    namespace 'com.sailingharvestmoon.harvestwatch'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.sailingharvestmoon.harvestwatch'
+        minSdk 26
+        targetSdk 35
+        // Each build on GitHub gets a higher number, so it installs over the last one.
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+
+    signingConfigs {
+        widget {
+            storeFile file('harvestwatch-widget.jks')
+            storePassword 'harvestmoon-widget'
+            keyAlias 'harvestwatch'
+            keyPassword 'harvestmoon-widget'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.widget
+        }
+        debug {
+            signingConfig signingConfigs.widget
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
