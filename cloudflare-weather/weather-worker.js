@@ -1421,8 +1421,19 @@ async function jobMarine(e, st) {
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { lastMarine: now }, true);
   const { lat, lon } = await boatPosition(e);
   const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/geo+json' };
-  const zones = [], notes = [], searched = new Set();
+  const zones = [], notes = [], tabled = new Set();
   MC = new Map();
+  async function offTable(byName) {
+    for (const [id, name, box] of OFF_ZONES) {
+      if (zones.some(z => z.type === 'offshore')) return;
+      if (lat < box[0] || lat > box[2] || lon < box[1] || lon > box[3] || tabled.has(id + byName)) continue;
+      tabled.add(id + byName);
+      try {
+        const o = await offshoreSection(e, id, notes, byName ? name : null, lat, lon);
+        if (o.periods.length) zones.push({ id: o.id || id, name: o.name || name, type: 'offshore', periods: o.periods, updated: o.updated || '', issuedMs: nwsTime(o.updated) });
+      } catch (err) { notes.push(`${id} OFF text: ${String(err.message || err).slice(0, 60)}`); }
+    }
+  }
   for (const type of ['coastal', 'offshore']) {
     let feats = [];
     try { feats = (await getJson(`https://api.weather.gov/zones?type=${type}&point=${lat.toFixed(4)},${lon.toFixed(4)}`, hdr, 1)).features || []; }
@@ -1430,38 +1441,33 @@ async function jobMarine(e, st) {
     feats = feats.slice(0, 4);
     if (feats.length > 1) notes.push(`${type} zones here: ${feats.map(f => (f.properties || {}).id).join(' ')}`);
     // each zone here by its id first (a zone the API knows by its new number), then by name
-    for (const pass of [0, 1]) for (const f of pass && zones.some(z => z.type === type) ? [] : feats) {
-      if (zones.some(z => z.type === type)) break;
-      const p = f.properties || {}, id = p.id; if (!id) continue;
-      const z = { id, name: p.name || id, type, periods: [], updated: '' };
-      if (!pass) try {
-        const fc = (await getJson(`https://api.weather.gov/zones/${type}/${id}/forecast`, hdr, 1)).properties || {};
-        z.updated = fc.updated || '';
-        z.periods = (fc.periods || []).map(x => ({ name: x.name, text: x.detailedForecast })).filter(x => x.text);
-        if (z.periods.length && marineOld(nwsTime(z.updated))) { notes.push(`${id} forecast: out of date (${z.updated})`); z.periods = []; }
-      } catch (err) { notes.push(`${id} forecast: ${String(err.message || err).slice(0, 60)}`); }
-      if (!z.periods.length) {
-        try {
-          searched.add(id);
-          const o = await offshoreSection(e, id, notes, pass ? z.name : null);
-          z.periods = o.periods; z.updated = o.updated || '';
-          if (o.id && o.id !== id) { notes.push(`${id} is now ${o.id}`); z.id = o.id; }
-          if (o.name && (!p.name || o.id !== id)) z.name = o.name;
-        } catch (err) { notes.push(`${id} text: ${String(err.message || err).slice(0, 60)}`); }
+    for (const pass of [0, 1]) {
+      if (pass && type === 'offshore' && !zones.some(z => z.type === type)) await offTable(false);   // NHC's zones here, by id
+      for (const f of feats) {
+        if (zones.some(z => z.type === type)) break;
+        const p = f.properties || {}, id = p.id; if (!id) continue;
+        const z = { id, name: p.name || id, type, periods: [], updated: '' };
+        if (!pass) try {
+          const fc = (await getJson(`https://api.weather.gov/zones/${type}/${id}/forecast`, hdr, 1)).properties || {};
+          z.updated = fc.updated || '';
+          z.periods = (fc.periods || []).map(x => ({ name: x.name, text: x.detailedForecast })).filter(x => x.text);
+          if (z.periods.length && marineOld(nwsTime(z.updated))) { notes.push(`${id} forecast: out of date (${z.updated})`); z.periods = []; }
+        } catch (err) { notes.push(`${id} forecast: ${String(err.message || err).slice(0, 60)}`); }
+        if (!z.periods.length) {
+          try {
+            const o = await offshoreSection(e, id, notes, pass ? z.name : null, lat, lon);
+            z.periods = o.periods; z.updated = o.updated || '';
+            if (o.id && o.id !== id) { notes.push(`${id} is now ${o.id}`); z.id = o.id; }
+            if (o.name && (!p.name || o.id !== id)) z.name = o.name;
+          } catch (err) { notes.push(`${id} text: ${String(err.message || err).slice(0, 60)}`); }
+        }
+        z.issuedMs = nwsTime(z.updated);
+        if (z.periods.length) zones.push(z);
       }
-      z.issuedMs = nwsTime(z.updated);
-      if (z.periods.length) zones.push(z);
     }
   }
-  // No zone found by the API: the offshore zones by position (NHC's, from the OFF text itself).
-  if (!zones.length) {
-    for (const [id, name, box] of OFF_ZONES) {
-      if (lat < box[0] || lat > box[2] || lon < box[1] || lon > box[3] || searched.has(id)) continue;
-      try { const o = await offshoreSection(e, id, notes, name); if (o.periods.length) zones.push({ id: o.id || id, name: o.name || name, type: 'offshore', periods: o.periods, updated: o.updated || '', issuedMs: nwsTime(o.updated) }); }
-      catch (err) { notes.push(`${id} OFF text: ${String(err.message || err).slice(0, 60)}`); }
-      if (zones.length) break;
-    }
-  }
+  // No offshore zone from the API: NHC's zones by position (from the OFF text itself), by id, then by name.
+  if (!zones.some(z => z.type === 'offshore')) { await offTable(false); if (!zones.some(z => z.type === 'offshore')) await offTable(true); }
   // With nothing current found, the last good one stays; the app shows how old it is.
   if (zones.length) await fsWrite(e, `weather/${e.VESSEL_ID}-marine`, { data: JSON.stringify({ at: now, lat, lon, zones }), updatedAt: now }, false);
   // Why, kept for checking; with nothing found, try again in 20 min rather than 3 h.
@@ -1473,7 +1479,9 @@ async function jobMarine(e, st) {
 // NHC's offshore zones near the Bahamas and the US East Coast, as a fallback
 // when the NWS API's zone lookup finds nothing: [id, name, [S, W, N, E]].
 const OFF_ZONES = [
-  ['AMZ117', 'Bahamas including Cay Sal Bank', [20.5, -80.5, 27.4, -72.5]],
+  ['AMZ075', 'Northern Bahamas from 24N to 27N', [24, -80.5, 27.4, -72.5]],          // OFFNT5, Dec 2026
+  ['AMZ080', 'Central Bahamas including Cay Sal Bank', [20.5, -81, 24, -72.5]],
+  ['AMZ117', 'Bahamas including Cay Sal Bank', [20.5, -80.5, 27.4, -72.5]],          // before NHC renumbered
   ['AMZ113', 'Atlantic from 27N to 29N W of 77W', [27, -80.5, 29, -77]],
   ['AMZ111', 'Atlantic from 29N to 31N W of 77W', [29, -81.5, 31, -77]],
   ['AMZ115', 'Atlantic from 27N to 31N between 70W and 77W', [27, -77, 31, -70]],
@@ -1522,7 +1530,7 @@ const mcText = (url, hdr) => {
   return MC.get(url);
 };
 // name: also take the zone named most like it, when the id isn't there (null: the id only).
-async function offshoreSection(e, id, notes, name) {
+async function offshoreSection(e, id, notes, name, lat, lon) {
   notes = notes || [];
   // 1. the zone's own forecast file on NWS's text server, if it's current
   for (const kind of ['offshore', 'coastal']) {
@@ -1548,7 +1556,7 @@ async function offshoreSection(e, id, notes, name) {
     if (at === null || marineOld(at)) { notes.push(`${label}: out of date (${issued || 'no issue time'})`); return null; }
     let o = parseZoneText(txt, id, name);
     if (!o.periods.length && name) {                    // renamed as well as renumbered: the zone named most like it
-      const zl = zoneList(txt), z = likeZone(zl, name);
+      const zl = zoneList(txt), z = likeZone(zl, name, lat, lon);
       if (z) {
         o = parseZoneText(txt, z[0]);
         const w = normName(name).split(' ')[0], alt = zl.filter(x => x[0] !== z[0] && normName(x[1]).split(' ').includes(w) && !normName(x[1]).includes(`of ${w}`));
@@ -1556,7 +1564,9 @@ async function offshoreSection(e, id, notes, name) {
       }
     }
     if (o.periods.length) return { ...o, updated: issued };
-    const zl = zoneList(txt);                           // which zones it has, Caribbean ones short
+    if (MC.has('listed ' + label)) { notes.push(`${label}: no ${id}`); return null; }
+    MC.set('listed ' + label, 1);
+    const zl = zoneList(txt);                           // which zones it has (once a run), Caribbean ones short
     notes.push(`${label} ${issued}: no ${id}; zones ${zl.map(z => /^caribbean|^gulf|^sw gulf|^se gulf|^nw gulf/i.test(z[1]) ? z[0] : `${z[0]} ${z[1].slice(0, 60)}`).join('; ')}`.slice(0, 2500));
     return null;
   };
@@ -1599,16 +1609,37 @@ async function offshoreSection(e, id, notes, name) {
   return { periods: [] };
 }
 // The zone named most like `name` (a renamed zone): it must share the name's first word
-// ("Bahamas"), and not only as a landmark ("E of Bahamas"), then the most other words;
-// null if none, or a tie.
+// ("Bahamas"), and not only as a landmark ("E of Bahamas"). Where its name gives
+// latitudes or longitudes ("Northern Bahamas from 24N to 27N") the boat must be inside
+// them, and that counts most; then the most other words. Null if none, or a tie.
 const ZSTOP = new Set(['including', 'of', 'the', 'and', 'to', 'from', 'between', 'n', 's', 'e', 'w']);
-export function likeZone(list, name) {
+export function likeZone(list, name, lat, lon) {
   const words = normName(name).split(' ').filter(w => !ZSTOP.has(w)), first = words[0];
   const sc = list.map(z => { const n = normName(z[1]), zw = new Set(n.split(' '));
-    return [z, zw.has(first) && !new RegExp(`\\bof ${first}\\b`).test(n) ? words.filter(w => zw.has(w)).length : 0]; }).filter(x => x[1] > 0);
+    if (!zw.has(first) || new RegExp(`\\bof ${first}\\b`).test(n)) return [z, 0];
+    const b = lat == null ? null : nameBox(z[1]);
+    if (b && !(lat >= b[0] && lat <= b[2] && lon >= b[1] && lon <= b[3])) return [z, 0];
+    return [z, words.filter(w => zw.has(w)).length + (b ? 10 : 0)]; }).filter(x => x[1] > 0);
   if (!sc.length) return null;
   const top = Math.max(...sc.map(x => x[1])), best = sc.filter(x => x[1] === top);
   return best.length === 1 ? best[0][0] : null;
+}
+// The latitudes and longitudes a zone's name gives ("from 24N to 27N", "N of 15N",
+// "between 70W and 77W", "W of 77W"): [S, W, N, E], or null if it gives none.
+export function nameBox(nm) {
+  const t = String(nm || '').toUpperCase(), D = '(\\d+(?:\\.\\d+)?)';
+  let s = -90, n = 90, w = -180, e = 180, any = false, m;
+  if ((m = new RegExp(`FROM ${D}N (?:TO|AND) ${D}N`).exec(t))) { s = Math.min(+m[1], +m[2]); n = Math.max(+m[1], +m[2]); any = true; }
+  else {
+    if ((m = new RegExp(`\\bN OF ${D}N`).exec(t))) { s = +m[1]; any = true; }
+    if ((m = new RegExp(`\\bS OF ${D}N`).exec(t))) { n = +m[1]; any = true; }
+  }
+  if ((m = new RegExp(`BETWEEN ${D}W AND ${D}W`).exec(t))) { w = -Math.max(+m[1], +m[2]); e = -Math.min(+m[1], +m[2]); any = true; }
+  else {
+    if ((m = new RegExp(`\\bW OF ${D}W`).exec(t))) { e = -m[1]; any = true; }
+    if ((m = new RegExp(`\\bE OF ${D}W`).exec(t))) { w = -m[1]; any = true; }
+  }
+  return any ? [s, w, n, e] : null;
 }
 // Every zone in a text product: [[id, name]], in order.
 export function zoneList(txt) {
