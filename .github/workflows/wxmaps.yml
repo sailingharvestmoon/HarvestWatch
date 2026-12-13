@@ -54,6 +54,13 @@ jobs:
       - name: Size of what will be published
         if: steps.check.outputs.skip != 'true'
         run: du -sh site && ls site
+      # A test build is kept for a day, to look at.
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.skip != 'true' && (github.ref != 'refs/heads/main' || inputs.models)
+        with:
+          name: maps-test
+          path: site
+          retention-days: 1
       # Only a full build of main is published. A build of another branch, or
       # of only some models, is a test: publishing it would replace the live
       # maps with an incomplete set.
