@@ -87,21 +87,22 @@ def ukmo_url(d, h, f, field):
     vt = run + dt.timedelta(hours=f)
     return f"{S3_UKMO}/{run:%Y%m%dT%H%MZ}/{vt:%Y%m%dT%H%MZ}-PT{f:04d}H00M-{field}.nc"
 
-# ICON: DWD's global ICON, 13 km, from opendata.dwd.de (only the last day or so
-# of runs is kept there). One bzip2'd GRIB2 file per field per step, on ICON's
-# triangular grid: the values come without positions, which are in the run's
-# CLAT and CLON files. 00z and 12z go to 7.5 days, 06z and 18z to 5.
-DWD_ICON = "https://opendata.dwd.de/weather/nwp/icon/grib"
+# ICON: DWD's global ICON, 13 km, from opendata.dwd.de (only the last day of
+# runs is kept there). One GRIB2 file per field per step, on ICON's triangular
+# grid: the values come without positions, which are in the run's CLAT and
+# CLON files. DWD's layout since late 2026 (the old weather/nwp/icon/grib/
+# folders are gone): v1/m/icon/p/<FIELD>/r/<run>/s/PT<hhh>H00M.grib2.
+# Hourly to 78 h, then 3-hourly; 00z and 12z go to 7.5 days, 06z and 18z to 5.
+# A run is complete about 2.7 h after its start. No gust at step 0.
+DWD_ICON = "https://opendata.dwd.de/weather/nwp/v1/m/icon/p"
 ICON_FIELDS = {"u": "U_10M", "v": "V_10M", "gust": "VMAX_10M", "tp": "TOT_PREC", "tcc": "CLCT",
                "msl": "PMSL", "t2": "T_2M", "cape": "CAPE_ML"}
 
 def icon_url(d, h, f, field):
-    return (f"{DWD_ICON}/{h:02d}/{field.lower()}/"
-            f"icon_global_icosahedral_single-level_{d}{h:02d}_{f:03d}_{field}.grib2.bz2")
+    return f"{DWD_ICON}/{field}/r/{d[:4]}-{d[4:6]}-{d[6:]}T{h:02d}:00/s/PT{f:03d}H00M.grib2"
 
 def icon_grid_url(d, h, field):
-    return (f"{DWD_ICON}/{h:02d}/{field.lower()}/"
-            f"icon_global_icosahedral_time-invariant_{d}{h:02d}_{field}.grib2.bz2")
+    return icon_url(d, h, 0, field)
 
 MODELS = {
     "gfs": dict(src="noaa", cycle=6, lag=3.5, res=0.25, steps=LONG,
@@ -686,7 +687,7 @@ class IconReader:
         clat, clon = self._values(icon_grid_url(d, hh, "CLAT")), self._values(icon_grid_url(d, hh, "CLON"))
         if clat is None or clon is None:
             raise RuntimeError("ICON cell positions (CLAT/CLON) not found for " + f"{d} {hh:02d}z: "
-                               + dwd_listing(f"{DWD_ICON}/{hh:02d}/"))
+                               + dwd_listing(f"{DWD_ICON}/CLAT/r/"))
         if np.nanmax(np.abs(clat)) <= math.pi + 0.01:                # radians in some files
             clat, clon = np.degrees(clat), np.degrees(clon)
         clon = (clon + 180) % 360 - 180
@@ -709,8 +710,9 @@ class IconReader:
     def _values(url):
         b = http(url)
         if b is None: return None
-        import bz2
-        b = bz2.decompress(b)
+        if url.endswith(".bz2"):
+            import bz2
+            b = bz2.decompress(b)
         import eccodes as ec
         with _EC_LOCK:
             h = ec.codes_new_from_message(b)
@@ -750,26 +752,7 @@ def _build_whole(name, cfg, out_dir):
     if run is None:
         print(f"{name}: no complete run found", flush=True)
         if cfg["src"] == "dwd":                  # say what the server does have
-            for u in ("https://opendata.dwd.de/weather/nwp/v1/",):
-                print(f"{name}: " + dwd_listing(u, 40), flush=True)
-            try:                                # DWD's list of every file it serves
-                import bz2
-                log = bz2.decompress(get_once("https://opendata.dwd.de/weather/nwp/content.log.bz2", timeout=120)).decode("utf-8", "ignore").splitlines()
-                print(f"{name}: content.log has {len(log)} lines; first: {log[:3]}", flush=True)
-                models = sorted(set(l.split("/")[3] for l in log if l.startswith("./v1/m/")))
-                print(f"{name}: models: {models}", flush=True)
-                for mdl in [m for m in models if m in ("icon", "icon-global", "icon-glo") or m.startswith("icon") and "eps" not in m and "d2" not in m and "eu" not in m and "art" not in m]:
-                    rows = [l for l in log if l.startswith(f"./v1/m/{mdl}/")]
-                    pat = sorted(set(re.sub(r"\d", "9", l.split("|")[0]) for l in rows))
-                    print(f"{name}: {mdl}: {len(rows)} files, {len(pat)} path shapes: {pat[:12]}", flush=True)
-                    for prm in ("U_10M", "VMAX_10M", "TOT_PREC", "CLCT", "PMSL", "T_2M", "CAPE_ML", "CLAT", "CLON"):
-                        r = [l for l in rows if f"/p/{prm}/" in l]
-                        runs = sorted(set(l.split("/r/")[1].split("/")[0] for l in r)) if r else []
-                        last = [l for l in r if runs and f"/r/{runs[-1]}/" in l]
-                        steps = sorted(int(m.group(1)) for m in (re.search(r"PT(\d+)H", l) for l in last) if m)
-                        print(f"{name}:   {prm}: runs {runs[-4:]}, newest has {len(steps)} steps {steps[:3]}..{steps[-3:]}, e.g. {last[:1]}", flush=True)
-            except Exception as e:
-                print(f"{name}: content.log: {e}", flush=True)
+            print(f"{name}: " + dwd_listing(f"{DWD_ICON}/{ICON_FIELDS['u']}/r/"), flush=True)
         return None
     d, hh = run.strftime("%Y%m%d"), run.hour
     print(f"{name}: run {d} {hh:02d}z, {len(cfg['steps'])} steps", flush=True)
