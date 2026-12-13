@@ -736,11 +736,13 @@ class IconReader:
 def dwd_listing(url, n=30):
     """The first entries of a DWD directory, to say what IS there when a file isn't."""
     try:
-        t = (http(url) or b"").decode("utf-8", "ignore")
-        names = re.findall(r'href="([^"?/][^"]*)"', t)
-        return url + " holds " + (", ".join(names[:n]) or "nothing") + (" ..." if len(names) > n else "")
+        t = get_once(url, timeout=30).decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        return f"{url}: HTTP {e.code}"
     except Exception as e:
         return f"{url}: {e}"
+    names = re.findall(r'href="([^"?/][^"]*)"', t)
+    return url + " holds " + (", ".join(names[:n]) or "nothing: " + t[:200].replace("\n", " ")) + (" ..." if len(names) > n else "")
 
 def _build_whole(name, cfg, out_dir):
     """UKMO and ICON: the same output as _build_model, from whole-field files."""
@@ -748,9 +750,9 @@ def _build_whole(name, cfg, out_dir):
     if run is None:
         print(f"{name}: no complete run found", flush=True)
         if cfg["src"] == "dwd":                  # say what the server does have
-            for hh in (0, 6, 12, 18):
-                print(f"{name}: " + dwd_listing(f"{DWD_ICON}/{hh:02d}/{ICON_FIELDS['u'].lower()}/", 6), flush=True)
-            print(f"{name}: " + dwd_listing(f"{DWD_ICON}/00/", 60), flush=True)
+            for u in ("https://opendata.dwd.de/weather/nwp/", "https://opendata.dwd.de/weather/nwp/icon/", f"{DWD_ICON}/",
+                      f"{DWD_ICON}/12/", f"{DWD_ICON}/12/{ICON_FIELDS['u'].lower()}/"):
+                print(f"{name}: " + dwd_listing(u, 40), flush=True)
         return None
     d, hh = run.strftime("%Y%m%d"), run.hour
     print(f"{name}: run {d} {hh:02d}z, {len(cfg['steps'])} steps", flush=True)
