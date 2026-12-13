@@ -226,7 +226,7 @@ public class ForecastWidget extends AppWidgetProvider {
         col.night = c.getColor(R.color.w_night);
         col.accent = x.accent;
         String model = WindChart.pickModel(fc, brief != null ? brief.optString("model", null) : null);
-        Bitmap chart = WindChart.draw(fc, model, Math.round((wDp - 22) * x.dp), Math.round(76 * x.dp), x.dp, col);
+        Bitmap chart = WindChart.draw(fc, model, Math.round((wDp - 22) * x.dp), Math.round(120 * x.dp), x.dp, col);
         if (chart != null) {
             v.setViewVisibility(R.id.chart, View.VISIBLE);
             v.setImageViewBitmap(R.id.chart, chart);
