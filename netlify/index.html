@@ -416,6 +416,7 @@ table.fc { border-collapse:collapse; font-variant-numeric:tabular-nums; font-siz
 table.fc th, table.fc td { min-width:var(--fcw,38px); height:var(--fch,32px); text-align:center; padding:0 var(--fcp,2px); white-space:nowrap; position:relative; }
 table.fc td { color:var(--ink); font-weight:600; }
 table.fc td.e { color:var(--faint); }
+table.fc td.tap { cursor:pointer; }
 table.fc td small { display:block; font-size:max(7px, calc(var(--fcf,13.5px) * .74)); line-height:1.1; font-weight:600; opacity:.9; }
 table.fc tr.tall td { height:calc(var(--fch,32px) * 1.62); line-height:1.15; }
 table.fc tr.fc-day th { height:22px; font-size:12px; text-align:left; font-weight:700; color:var(--ink); }
@@ -1026,7 +1027,7 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
         <div class="fc-wrap" id="fcBox"></div>
       </div>
       <p class="note" id="fcMeta" style="margin:8px 4px 0;"></p>
-      <p class="note" style="margin:4px 4px 0;">Tap a row's name to show every model. ⚙ picks the models, the main one (the coloured edge) and how many days. Pinch to zoom out.</p>
+      <p class="note" style="margin:4px 4px 0;">Tap a row's name to show every model, and a ⚠ for what it warns of. ⚙ picks the models, the main one (the coloured edge) and how many days. Pinch to zoom out.</p>
     </section>
 
     <!-- DASHBOARD: now, the next day-parts, 48-hour graph, 7 days, tides, sun & moon -->
@@ -2817,7 +2818,7 @@ function tideAt(ev, ms) {
 // "single" rows have one line only (no models to open).
 const FC_CATS = [
   { id: 'wx', ico: 'wx', label: 'Weather', sub: '', strip: true, cell: (h, i) => { const d = h.is_day ? h.is_day[i] : 1; return { t: wxSvg(h.weather_code[i], d), bg: d ? '#45b8ee' : '#26344b', fg: '#fff' }; } },
-  { id: 'warn', ico: 'warn', label: 'Warnings', sub: '', single: true },
+  { id: 'warn', ico: 'warn', label: 'Warnings', sub: 'tap ⚠', single: true, tip: 'fcWarnHelp()' },
   { id: 'wind', ico: 'wind', label: 'Speed', sub: 'knots', cell: (h, i) => num2(h.wind_speed_10m[i], windBand) },
   { id: 'dir', ico: 'dir', label: 'Direction', sub: 'true, from', cell: (h, i) => { const v = h.wind_direction_10m[i]; return v === null ? { t: '' }
       : { t: `<span class="fc-dirtxt">${compass(v)}</span>`, title: Math.round(v) + '°' }; } },
@@ -2886,23 +2887,19 @@ function paintForecast() {
     cols.forEach((i, k) => {
       const c = cellFn(i, k) || { t: '' };
       const st = (c.bg ? `background:${c.bg};color:${c.fg || '#14212d'};` : (c.fg ? `color:${c.fg};` : '')) + (c.small ? 'font-size:max(7.5px, calc(var(--fcf,13.5px) * .85));' : '');
-      r += `<td class="${nightCls[k]}${c.t === '' ? ' e' : ''}${c.cls ? ' ' + c.cls : ''}"${st ? ` style="${st}"` : ''}${c.title ? ` title="${esc(c.title)}"` : ''}>${c.t}</td>`;
+      r += `<td class="${nightCls[k]}${c.t === '' ? ' e' : ''}${c.cls ? ' ' + c.cls : ''}"${st ? ` style="${st}"` : ''}${c.title ? ` title="${esc(c.title)}"` : ''}${c.tap ? ` onclick="${c.tap}"` : ''}>${c.t}</td>`;
     });
     return r + '</tr>';
   };
-  const lab = (cat, open) => `<button class="fc-cat${cat.single ? ' one' : ''}" ${cat.single ? '' : `onclick="toggleCat('${cat.id}')"`}>${fcIcon(cat.ico)}<span><b>${cat.label}</b>${cat.sub ? `<small>${cat.sub}</small>` : ''}</span>${cat.single ? '' : `<i class="${open ? 'up' : ''}"><svg viewBox="0 0 14 14"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>`}</button>`;
+  const lab = (cat, open) => `<button class="fc-cat${cat.single ? ' one' : ''}" ${cat.single ? (cat.tip ? `onclick="${cat.tip}"` : '') : `onclick="toggleCat('${cat.id}')"`}>${fcIcon(cat.ico)}<span><b>${cat.label}</b>${cat.sub ? `<small>${cat.sub}</small>` : ''}</span>${cat.single ? '' : `<i class="${open ? 'up' : ''}"><svg viewBox="0 0 14 14"><path d="M2 4.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i>`}</button>`;
   // single rows
   const singles = {
     warn: () => {
       if (!pr || !pr.ok || !pr.h) return null;
       const h = pr.h;
       return i => {
-        const w = [], ws = h.wind_speed_10m[i], wg = h.wind_gusts_10m[i], c = h.weather_code[i], p = h.pressure_msl[i], p3 = i >= 3 ? h.pressure_msl[i - 3] : null;
-        if (okVal(ws) && ws >= 20) w.push(`wind ${Math.round(ws)} kn`);
-        if (okVal(wg) && wg >= 25) w.push(`gusts ${Math.round(wg)} kn`);
-        if (okVal(c) && c >= 95) w.push('thunderstorms');
-        if (okVal(p) && okVal(p3) && p3 - p >= 3) w.push('pressure falling fast');
-        return w.length ? { t: '⚠', bg: w.some(x => /thunder|falling|gusts [3-9]\d/.test(x)) || ws >= 25 ? '#f6a53b' : '#fbe08a', fg: '#14212d', title: w.join(', ') } : { t: '' };
+        const w = fcWarnList(h, i), ws = h.wind_speed_10m[i];
+        return w.length ? { t: '⚠', bg: w.some(x => /thunder|falling|gusts ([3-9]\d|\d{3})/.test(x)) || ws >= 25 ? '#f6a53b' : '#fbe08a', fg: '#14212d', title: w.join(', '), cls: 'tap', tap: `fcWarnTip(${i},'${primary}')` } : { t: '' };
       };
     },
     uv: () => FC.uv ? (i => { const v = FC.uv[i]; if (!okVal(v)) return { t: '' };
@@ -3016,6 +3013,33 @@ function mRunTxt(id, short) {
   }
   if (r.stale) parts.push(short ? `older copy from ${mrHM(r.got)} (update failed)` : `last update failed (${r.stale}), showing the copy from ${mrHM(r.got)}`);
   return parts.join(' · ');
+}
+// The forecast table's Warnings row: an hour gets a ⚠ when the main model
+// has any of these (the same tests as the dashboard's warnings).
+function fcWarnList(h, i) {
+  const w = [], ws = h.wind_speed_10m[i], wg = h.wind_gusts_10m[i], c = h.weather_code[i];
+  const p = h.pressure_msl ? h.pressure_msl[i] : null, p3 = h.pressure_msl && i >= 3 ? h.pressure_msl[i - 3] : null;
+  if (okVal(ws) && ws >= 20) w.push(`wind ${Math.round(ws)} kn`);
+  if (okVal(wg) && wg >= 25) w.push(`gusts ${Math.round(wg)} kn`);
+  if (okVal(c) && c >= 95) w.push(c >= 96 ? 'thunderstorms with hail' : 'thunderstorms');
+  if (okVal(p) && okVal(p3) && p3 - p >= 3) w.push(`pressure falling fast (${(p3 - p).toFixed(1)} hPa in 3 hours)`);
+  return w;
+}
+// Tap a ⚠: what the main model warns of that hour, and which other models agree.
+function fcWarnTip(i, id) {
+  const r = FC && FC.models[id]; if (!r || !r.h) return;
+  const m = MODELS.find(x => x.id === id) || {}, t = FC.time[i], hr = +t.slice(11, 13);
+  const when = new Date(t.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+    + `, ${hr % 12 || 12} ${hr < 12 ? 'am' : 'pm'}`;
+  const w = fcWarnList(r.h, i);
+  const others = MODELS.filter(x => x.id !== id && !FCU.hide.includes(x.id) && FC.models[x.id] && FC.models[x.id].ok && FC.models[x.id].h);
+  const also = others.filter(x => fcWarnList(FC.models[x.id].h, i).length).map(x => x.label);
+  const w0 = w.length ? w.join(', ') : 'no warning';
+  toast(`⚠ ${when} · ${m.label || id}: ${w0[0].toUpperCase() + w0.slice(1)}.`
+    + (!others.length ? '' : also.length ? ` Also warned by ${also.join(', ')}.` : ' None of the other models shown warns for this hour.'), 9000);
+}
+function fcWarnHelp() {
+  toast('⚠ marks an hour where the main model forecasts wind 20 kn or more, gusts 25 kn or more, thunderstorms, or pressure falling 3 hPa or more in 3 hours. Orange is the stronger kind. Tap a ⚠ for the details.', 9000);
 }
 function mTip(id) {
   const m = MODELS.find(x => x.id === id) || {}, r = FC && FC.models[id];
