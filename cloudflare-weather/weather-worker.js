@@ -1422,14 +1422,19 @@ async function jobMarine(e, st) {
   const { lat, lon } = await boatPosition(e);
   const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/geo+json' };
   const zones = [], notes = [], searched = new Set();
+  MC = new Map();
   for (const type of ['coastal', 'offshore']) {
     let feats = [];
     try { feats = (await getJson(`https://api.weather.gov/zones?type=${type}&point=${lat.toFixed(4)},${lon.toFixed(4)}`, hdr, 1)).features || []; }
     catch (err) { notes.push(`${type} zone lookup failed: ${String(err.message || err).slice(0, 60)}`); continue; }
-    for (const f of feats.slice(0, 1)) {
+    feats = feats.slice(0, 4);
+    if (feats.length > 1) notes.push(`${type} zones here: ${feats.map(f => (f.properties || {}).id).join(' ')}`);
+    // each zone here by its id first (a zone the API knows by its new number), then by name
+    for (const pass of [0, 1]) for (const f of pass && zones.some(z => z.type === type) ? [] : feats) {
+      if (zones.some(z => z.type === type)) break;
       const p = f.properties || {}, id = p.id; if (!id) continue;
       const z = { id, name: p.name || id, type, periods: [], updated: '' };
-      try {
+      if (!pass) try {
         const fc = (await getJson(`https://api.weather.gov/zones/${type}/${id}/forecast`, hdr, 1)).properties || {};
         z.updated = fc.updated || '';
         z.periods = (fc.periods || []).map(x => ({ name: x.name, text: x.detailedForecast })).filter(x => x.text);
@@ -1438,7 +1443,7 @@ async function jobMarine(e, st) {
       if (!z.periods.length) {
         try {
           searched.add(id);
-          const o = await offshoreSection(e, id, notes, z.name);
+          const o = await offshoreSection(e, id, notes, pass ? z.name : null);
           z.periods = o.periods; z.updated = o.updated || '';
           if (o.id && o.id !== id) { notes.push(`${id} is now ${o.id}`); z.id = o.id; }
           if (o.name && (!p.name || o.id !== id)) z.name = o.name;
@@ -1460,6 +1465,7 @@ async function jobMarine(e, st) {
   // With nothing current found, the last good one stays; the app shows how old it is.
   if (zones.length) await fsWrite(e, `weather/${e.VESSEL_ID}-marine`, { data: JSON.stringify({ at: now, lat, lon, zones }), updatedAt: now }, false);
   // Why, kept for checking; with nothing found, try again in 20 min rather than 3 h.
+  notes.splice(0, notes.length, ...new Set(notes));     // the same finding from two passes once
   await fsWrite(e, `weather/${e.VESSEL_ID}-wxstate`, { marineNote: `${new Date(now).toISOString()} ${zones.length ? zones.map(z => z.id).join(',') : 'none'} ${notes.join(' | ')}`.slice(0, 900),
     lastMarine: now, marineOk: zones.length > 0 }, true);
   return { ok: zones.length > 0, zones: zones.map(z => `${z.id} ${z.name} (${z.periods.length} periods)`), notes };
@@ -1508,14 +1514,22 @@ export function parseZoneText(txt, id, byName) {
   }
   return { id: zid, name, periods };
 }
+// One marine run fetches each NWS text once, however many zones it looks for.
+let MC = new Map();
+const mcJson = (url, hdr) => { if (!MC.has(url)) MC.set(url, getJson(url, hdr, 0).catch(err => { MC.delete(url); throw err; })); return MC.get(url); };
+const mcText = (url, hdr) => {
+  if (!MC.has(url)) MC.set(url, fetch(url, { headers: hdr }).then(async r => ({ ok: r.ok, status: r.status, text: r.ok ? await r.text() : '' })));
+  return MC.get(url);
+};
+// name: also take the zone named most like it, when the id isn't there (null: the id only).
 async function offshoreSection(e, id, notes, name) {
   notes = notes || [];
   // 1. the zone's own forecast file on NWS's text server, if it's current
   for (const kind of ['offshore', 'coastal']) {
     try {
-      const r = await fetch(`https://tgftp.nws.noaa.gov/data/forecasts/marine/${kind}/${id.slice(0, 2).toLowerCase()}/${id.toLowerCase()}.txt`, { headers: { 'User-Agent': e.NWS_UA } });
+      const r = await mcText(`https://tgftp.nws.noaa.gov/data/forecasts/marine/${kind}/${id.slice(0, 2).toLowerCase()}/${id.toLowerCase()}.txt`, { 'User-Agent': e.NWS_UA });
       if (!r.ok) { notes.push(`tgftp ${kind} ${r.status}`); continue; }
-      const t = await r.text(), o = parseZoneText(t, id);
+      const t = r.text, o = parseZoneText(t, id);
       if (o.periods.length) {
         const iss = /\n(\d{3,4} [AP]M [A-Z]{3,4} \w{3} \w{3} \d{1,2} \d{4})/.exec(t), at = iss ? nwsTime(iss[1]) : null;
         if (at === null || marineOld(at)) { notes.push(`tgftp ${kind}: out of date (${iss ? iss[1] : 'no issue time'})`); continue; }
@@ -1534,8 +1548,12 @@ async function offshoreSection(e, id, notes, name) {
     if (at === null || marineOld(at)) { notes.push(`${label}: out of date (${issued || 'no issue time'})`); return null; }
     let o = parseZoneText(txt, id, name);
     if (!o.periods.length && name) {                    // renamed as well as renumbered: the zone named most like it
-      const z = likeZone(zoneList(txt), name);
-      if (z) o = parseZoneText(txt, z[0]);
+      const zl = zoneList(txt), z = likeZone(zl, name);
+      if (z) {
+        o = parseZoneText(txt, z[0]);
+        const w = normName(name).split(' ')[0], alt = zl.filter(x => x[0] !== z[0] && normName(x[1]).split(' ').includes(w) && !normName(x[1]).includes(`of ${w}`));
+        notes.push(`${id} taken as ${z[0]} ${z[1]} by its name (${label})${alt.length ? `; others: ${alt.map(x => `${x[0]} ${x[1]}`).join('; ')}` : ''}`.slice(0, 600));
+      }
     }
     if (o.periods.length) return { ...o, updated: issued };
     const zl = zoneList(txt);                           // which zones it has, Caribbean ones short
@@ -1545,32 +1563,32 @@ async function offshoreSection(e, id, notes, name) {
   const tried = new Set();
   for (const loc of ['NT3', 'NT2', 'NT1', 'NT4', 'NT5']) {
     try {
-      const g = ((await getJson(`https://api.weather.gov/products/types/OFF/locations/${loc}`, hdr, 0)) || {})['@graph'] || [];
+      const g = ((await mcJson(`https://api.weather.gov/products/types/OFF/locations/${loc}`, hdr)) || {})['@graph'] || [];
       if (!g[0]) { notes.push(`OFF${loc}: none`); continue; }
       tried.add(g[0].id);
-      const prod = await getJson(`https://api.weather.gov/products/${g[0].id}`, hdr, 0);
+      const prod = await mcJson(`https://api.weather.gov/products/${g[0].id}`, hdr);
       const o = tryText(prod.productText, prod.issuanceTime, `OFF${loc}`);
       if (o) return o;
     } catch (err) { notes.push(`OFF${loc}: ${String(err.message || err).slice(0, 50)}`); }
   }
   try {
-    const r = await fetch('https://tgftp.nws.noaa.gov/data/raw/fz/fznt23.knhc.off.nt3.txt', { headers: { 'User-Agent': e.NWS_UA } });
+    const r = await mcText('https://tgftp.nws.noaa.gov/data/raw/fz/fznt23.knhc.off.nt3.txt', { 'User-Agent': e.NWS_UA });
     if (r.ok) {
-      const t = await r.text(), iss = /\n(\d{3,4} [AP]M [A-Z]{3,4} \w{3} \w{3} \d{1,2} \d{4})/.exec(t);
+      const t = r.text, iss = /\n(\d{3,4} [AP]M [A-Z]{3,4} \w{3} \w{3} \d{1,2} \d{4})/.exec(t);
       const o = tryText(t, iss ? iss[1] : '', 'tgftp OFFNT3');
       if (o) return o;
     } else notes.push(`tgftp OFFNT3 ${r.status}`);
   } catch (err) { notes.push(`tgftp OFFNT3: ${String(err.message || err).slice(0, 50)}`); }
   // 3. the latest offshore forecasts (OFF) from any office, for one that names the zone
   try {
-    const g = ((await getJson('https://api.weather.gov/products/types/OFF', hdr, 0)) || {})['@graph'] || [];
+    const g = ((await mcJson('https://api.weather.gov/products/types/OFF', hdr)) || {})['@graph'] || [];
     const seen = new Set(), codes = [];
     for (const it of g) {
       const key = (it.issuingOffice || '') + (it.productCode || '') + (it.wmoCollectiveId || it.id);
       if (seen.has(key) || seen.size >= 14) continue; seen.add(key);
       if (tried.has(it.id)) continue;
       let prod;
-      try { prod = await getJson(`https://api.weather.gov/products/${it.id}`, hdr, 0); }
+      try { prod = await mcJson(`https://api.weather.gov/products/${it.id}`, hdr); }
       catch (err) { codes.push(`${it.issuingOffice || '?'}:${String(err.message || err).slice(0, 12)}`); continue; }
       const o = parseZoneText(prod.productText, id, name);
       codes.push(((prod.productText || '').match(/\nOFF[A-Z0-9]{3}\b/) || [''])[0].trim() || it.issuingOffice || '?');
