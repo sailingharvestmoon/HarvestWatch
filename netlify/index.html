@@ -6128,7 +6128,7 @@ function paintTrip() {
        : `<b style="font-size:13px;margin-right:2px">Minute by minute:</b>${ud.map(d => `<button class="btn" onclick="lbPolDay('${d}')">${pdDay(d)} ›</button>`).join('')}`) + '</div>';
   el.innerHTML = `<div class="lb-head"><b>${esc(e.name)}</b><small>${e.title ? esc(e.route) + '<br>' : ''}${lbDay(t.t0)}, ${lbTime(t.t0)} – ${t.open ? 'under way' : (lbDay(t.t1) !== lbDay(t.t0) ? lbDay(t.t1) + ', ' : '') + lbTime(t.t1)}${t.max_heel ? ` · heeled to ${t.max_heel}°` : ''}</small></div>
     <div class="lb-map${LB.mk ? ' big' : ''}" id="tpMap"></div>
-    <div class="lb-key"><span><i style="background:#2f7de1"></i>Sailing</span><span><i style="background:#f2a43a"></i>Motoring</span><span><i style="background:#8a94a0"></i>Not set</span></div>
+    <div class="lb-key"><span><i style="background:${LB_SAIL}"></i>Sailing</span><span><i style="background:${LB_MOTOR}"></i>Motoring</span><span><i style="background:#8a94a0"></i>Not set</span></div>
     <div id="tpMk"></div>
     <div class="lb-stats">${cells.map(c => `<div><small>${c[0]}</small><b>${c[1]}</b></div>`).join('')}</div>
     ${pdLink}
@@ -6177,6 +6177,8 @@ function lbMap(t) {
   } else if (t.a) { dot(t.a, '#2c8a5c'); m.setView(t.a, 12); }
   setTimeout(() => { if (LB.map === m) m.invalidateSize(); }, 300);
 }
+// Sailing green and motoring orange, as on the polar timeline (PD_DCOL's s and m).
+const LB_SAIL = '#2c8a5c', LB_MOTOR = '#e08a2c';
 const lbPts = t => t._pts || (t._pts = (t.track || []).filter(p => p[1] != null && p[2] != null));
 // A track point's sailing (0) or motoring (1) as the polar data has it, with this phone's marks
 // (unsaved ones too); 2: the state wasn't set, which the logbook leaves alone.
@@ -6191,7 +6193,7 @@ function lbRoute() {
   const m = LB.map, t = LB.tr, g = LB.rt; if (!m || !t || !g) return;
   g.clearLayers();
   const tr = lbPts(t), mk = LB.mk, kind = mk || PD.dirty ? lbKind : p => p[6] ?? 2;
-  const col = k => k === 1 ? '#f2a43a' : k === 0 ? '#2f7de1' : '#8a94a0';
+  const col = k => k === 1 ? LB_MOTOR : k === 0 ? LB_SAIL : '#8a94a0';
   if (mk && mk.a >= 0 && mk.b >= 0) {
     const i = Math.min(mk.a, mk.b), j = Math.max(mk.a, mk.b);
     L.polyline(tr.slice(i, j + 1).map(p => [p[1], p[2]]), { color: '#ffb300', weight: 16, opacity: .5, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g);
@@ -6205,7 +6207,8 @@ function lbRoute() {
   }
   flush();
   const dot = (p, c) => L.circleMarker([p[1], p[2]], { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(g);
-  dot(tr[0], '#2c8a5c'); dot(tr[tr.length - 1], t.open ? '#1f6f9a' : '#c6372c');
+  L.circleMarker([tr[0][1], tr[0][2]], { radius: 6, color: '#1d6b45', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(g);   // start: white, so it shows on a green track
+  dot(tr[tr.length - 1], t.open ? '#1f6f9a' : '#c6372c');
   if (mk) for (const i of [mk.a, mk.b]) if (i >= 0 && tr[i])
     L.circleMarker([tr[i][1], tr[i][2]], { radius: 9, color: '#1d2430', weight: 3, fillColor: '#ffb300', fillOpacity: 1, interactive: false }).addTo(g);
 }
