@@ -24,6 +24,10 @@ import java.util.concurrent.TimeUnit;
  */
 final class Store {
     static final String APP_URL = "https://harvestwatch.sailingharvestmoon.workers.dev/";
+    static final String APK_URL = "https://github.com/sailingharvestmoon/HarvestWatch/releases/download/android-widget/HarvestWatch-widget.apk";
+    private static final String RELEASE_API = "https://api.github.com/repos/sailingharvestmoon/HarvestWatch/releases/tags/android-widget";
+    private static final String NOAA = "https://api.tidesandcurrents.noaa.gov";
+    private static final double NASSAU_LAT = 25.0785, NASSAU_LON = -77.3431;
     private static final String BASE = "https://firestore.googleapis.com/v1/projects/harvest-moon-watch"
             + "/databases/(default)/documents/weather/";
 
@@ -34,6 +38,7 @@ final class Store {
             {"marine", "harvest-moon-marine", "?mask.fieldPaths=data"},
             {"fc", "harvest-moon-forecast", "?mask.fieldPaths=data"},
             {"state", "harvest-moon-wxstate", "?mask.fieldPaths=fcAlert"},
+            {"bah", "harvest-moon-bahamas", "?mask.fieldPaths=data"},
     };
 
     private static SharedPreferences prefs(Context c) {
@@ -59,6 +64,23 @@ final class Store {
         }
         pool.shutdownNow();
         long now = System.currentTimeMillis();
+        SharedPreferences p = prefs(c);
+        // Nassau's tides (twice a day is plenty) and whether there's a newer build (every 6 h)
+        if (now - p.getLong("nassauAt", 0) > 12 * 3600_000L) {
+            try {
+                String t = nassauTides(p);
+                if (t != null) ed.putString("raw_nassau", t).putLong("nassauAt", now);
+            } catch (Exception ignored) {
+            }
+        }
+        if (now - p.getLong("releaseAt", 0) > 6 * 3600_000L) {
+            try {
+                String r = get(RELEASE_API);
+                java.util.regex.Matcher m = r == null ? null : java.util.regex.Pattern.compile("build (\\d+)").matcher(new JSONObject(r).optString("body"));
+                if (m != null && m.find()) ed.putInt("latestBuild", Integer.parseInt(m.group(1))).putLong("releaseAt", now);
+            } catch (Exception ignored) {
+            }
+        }
         ed.putLong("tried", now);
         if (ok > 0) ed.putLong("fetched", now);
         ed.putBoolean("offline", ok == 0);
@@ -66,11 +88,39 @@ final class Store {
         return ok;
     }
 
+    /** NOAA's highs and lows for Nassau, from yesterday for three days. Finds the station once. */
+    private static String nassauTides(SharedPreferences p) throws Exception {
+        String id = p.getString("nassauStation", null);
+        if (id == null) {
+            String l = get(NOAA + "/mdapi/prod/webapi/tidepredstations.json?lat=" + NASSAU_LAT + "&lon=" + NASSAU_LON + "&radius=25");
+            org.json.JSONArray list = l == null ? null : new JSONObject(l).optJSONArray("stationList");
+            double best = 1e9;
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject st = list.optJSONObject(i);
+                double d = Math.hypot(st.optDouble("lat") - NASSAU_LAT, (st.optDouble("lon") - NASSAU_LON) * 0.9)
+                        - (st.optString("stationName").toLowerCase(java.util.Locale.US).contains("nassau") ? 1 : 0);
+                if (d < best) {
+                    best = d;
+                    id = st.optString("stationId");
+                }
+            }
+            if (id == null || id.isEmpty()) return null;
+            p.edit().putString("nassauStation", id).apply();
+        }
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        String begin = f.format(new java.util.Date(System.currentTimeMillis() - 86400000L));
+        String t = get(NOAA + "/api/prod/datagetter?product=predictions&datum=MLLW&interval=hilo&units=english&time_zone=gmt&format=json"
+                + "&begin_date=" + begin + "&range=96&station=" + id);
+        return t != null && new JSONObject(t).has("predictions") ? t : null;
+    }
+
     private static String get(String url) throws Exception {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         h.setConnectTimeout(10000);
         h.setReadTimeout(15000);
         h.setRequestProperty("Accept", "application/json");
+        h.setRequestProperty("User-Agent", "HarvestWatchWidget");
         try {
             if (h.getResponseCode() != 200) return null;
             try (InputStream in = h.getInputStream()) {
@@ -94,6 +144,29 @@ final class Store {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** A cached document that isn't from Firestore (Nassau's tides), or null. */
+    static JSONObject raw(Context c, String name) {
+        String s = prefs(c).getString("raw_" + name, null);
+        try {
+            return s == null ? null : new JSONObject(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** The newest build on GitHub, or 0 if not known. */
+    static int latestBuild(Context c) {
+        return prefs(c).getInt("latestBuild", 0);
+    }
+
+    static int page(Context c, int id) {
+        return prefs(c).getInt("page_" + id, 0);
+    }
+
+    static void setPage(Context c, int id, int page) {
+        prefs(c).edit().putInt("page_" + id, page).apply();
     }
 
     static boolean offline(Context c) {

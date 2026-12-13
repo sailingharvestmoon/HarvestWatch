@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/tide" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:orientation="horizontal">
+    <TextView android:id="@+id/who" android:layout_width="112dp" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end" android:textColor="@color/w_ink" android:textSize="12sp" />
+    <TextView android:id="@+id/t0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="2" android:textColor="@color/w_ink" android:textSize="12sp" />
+    <TextView android:id="@+id/t1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="2" android:textColor="@color/w_ink" android:textSize="12sp" />
+    <TextView android:id="@+id/t2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:maxLines="2" android:textColor="@color/w_ink" android:textSize="12sp" />
+</LinearLayout>

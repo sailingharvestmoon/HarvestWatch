@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/day" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:background="@drawable/row_line" android:paddingTop="3dp" android:paddingBottom="4dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="21dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/name" android:layout_width="58dp" android:layout_height="wrap_content" android:singleLine="true" android:textColor="@color/w_ink" android:textSize="12.5sp" android:textStyle="bold" />
+        <TextView android:id="@+id/emoji" android:layout_width="22dp" android:layout_height="wrap_content" android:gravity="center" android:textSize="14sp" />
+        <ImageView android:id="@+id/arrow" android:layout_width="15dp" android:layout_height="15dp" android:layout_marginStart="4dp" android:layout_marginEnd="5dp" />
+        <TextView android:id="@+id/kn" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:background="@drawable/band5" android:paddingStart="6dp" android:paddingEnd="6dp"
+            android:paddingTop="1dp" android:paddingBottom="1dp" android:singleLine="true" android:textColor="#14212D" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:id="@+id/rain" android:layout_width="wrap_content" android:layout_height="wrap_content" android:singleLine="true" android:textColor="@color/w_rain" android:textSize="11.5sp" />
+        <TextView android:id="@+id/star" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="5dp" android:text="★" android:textColor="@color/w_star" android:textSize="13sp" android:textStyle="bold" android:visibility="gone" />
+        <TextView android:id="@+id/temp" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:singleLine="true" android:ellipsize="end" android:textColor="@color/w_muted" android:textSize="11.5sp" />
+    </LinearLayout>
+    <TextView android:id="@+id/note" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="62dp" android:singleLine="true" android:ellipsize="end" android:textColor="@color/w_muted" android:textSize="11sp" android:visibility="gone" />
+</LinearLayout>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/col" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginEnd="4dp"
+    android:orientation="vertical" android:gravity="center_horizontal" android:background="@drawable/card_bg" android:paddingTop="4dp" android:paddingBottom="5dp">
+    <TextView android:id="@+id/dn" android:layout_width="wrap_content" android:layout_height="wrap_content" android:singleLine="true" android:textColor="@color/w_muted" android:textSize="11sp" android:textStyle="bold" />
+    <TextView android:id="@+id/emoji" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="16sp" />
+    <TextView android:id="@+id/kn" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/band5" android:paddingStart="4dp" android:paddingEnd="4dp" android:singleLine="true"
+        android:textColor="#14212D" android:textSize="11sp" android:textStyle="bold" />
+</LinearLayout>

@@ -8,18 +8,18 @@ PKG=com.sailingharvestmoon.harvestwatch
 mkdir -p "$OUT"
 adb install -r "$APK" || exit 1
 
-shot() {   # name, width dp, height dp
-  adb shell am start -S -W -n "$PKG/.MainActivity" --ei w "$2" --ei h "$3"
+shot() {   # name, page, width dp, height dp
+  adb shell am start -S -W -n "$PKG/.MainActivity" --ei page "$2" --ei w "$3" --ei h "$4"
   sleep 20                                  # the fetch, then the preview redraws
   adb exec-out screencap -p > "$OUT/$1.png"
 }
 
-shot 1-small 340 130
-shot 2-medium 340 250
-shot 3-large 340 470
+shot 1-now 0 350 520
+shot 2-days 1 350 520
+shot 3-sea 2 350 520
 adb shell cmd uimode night yes
 sleep 3
-shot 4-large-dark 340 470
+shot 4-days-dark 1 350 520
 adb shell cmd uimode night no
 sleep 3
 adb shell am start -S -W -n "$PKG/.MainActivity"

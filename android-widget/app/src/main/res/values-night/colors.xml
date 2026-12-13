@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="w_bg">#0F1923</color>
+    <color name="w_card">#1A2632</color>
+    <color name="w_chip">#22303D</color>
     <color name="w_ink">#E8EEF3</color>
     <color name="w_muted">#91A6B8</color>
     <color name="w_accent">#4FA3D6</color>
     <color name="w_warn">#E2A63C</color>
     <color name="w_bad">#F0584C</color>
+    <color name="w_badbg">#3A1E1E</color>
+    <color name="w_advbg">#3A2E14</color>
+    <color name="w_advink">#F2C46B</color>
+    <color name="w_rain">#6FB0F0</color>
+    <color name="w_star">#E2A63C</color>
     <color name="w_grid">#24E8EEF3</color>
     <color name="w_night">#1AE8EEF3</color>
+    <color name="w_line">#24E8EEF3</color>
 </resources>

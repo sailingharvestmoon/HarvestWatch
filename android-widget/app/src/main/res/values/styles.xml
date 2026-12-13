@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="android:Theme.Material.Light" />
-
-    <style name="WidgetSection">
-        <item name="android:layout_width">match_parent</item>
+    <style name="WidgetTab">
+        <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">4dp</item>
-        <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/w_ink</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:lineSpacingMultiplier">1.0</item>
-        <item name="android:visibility">gone</item>
+        <item name="android:layout_marginStart">2dp</item>
+        <item name="android:layout_marginEnd">2dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:background">@drawable/tab_off</item>
+        <item name="android:textColor">@color/w_muted</item>
+        <item name="android:textSize">11.5sp</item>
+        <item name="android:textStyle">bold</item>
     </style>
 </resources>

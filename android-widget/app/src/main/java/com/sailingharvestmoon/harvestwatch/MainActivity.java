@@ -19,7 +19,7 @@ import android.widget.Toast;
 /** The app's one screen: how to add the widget, and buttons to add it, refresh it, or open Harvest Watch. */
 public class MainActivity extends Activity {
     private FrameLayout preview;
-    private int previewW, previewH;    // dp
+    private int previewW, previewH, previewPage;    // dp, and which page
 
     @Override
     protected void onCreate(Bundle state) {
@@ -31,7 +31,8 @@ public class MainActivity extends Activity {
         preview = new FrameLayout(this);
         int screenW = getResources().getConfiguration().screenWidthDp;
         previewW = getIntent().getIntExtra("w", Math.min(380, screenW - 40));
-        previewH = getIntent().getIntExtra("h", 300);
+        previewH = getIntent().getIntExtra("h", 500);
+        previewPage = getIntent().getIntExtra("page", 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.round(previewW * dp), Math.round(previewH * dp));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         lp.topMargin = pad;
@@ -66,11 +67,23 @@ public class MainActivity extends Activity {
         TextView how = new TextView(this);
         how.setTextSize(16);
         how.setPadding(0, 0, 0, pad);
+        LinearLayout pages = new LinearLayout(this);
+        pages.setGravity(Gravity.CENTER);
+        String[] names = {"Now", "Days", "Sea"};
+        for (int i = 0; i < 3; i++) {
+            final int pg = i;
+            Button b = new Button(this);
+            b.setText("Show " + names[i]);
+            b.setOnClickListener(x -> { previewPage = pg; showPreview(); });
+            pages.addView(b);
+        }
+        col.addView(pages);
+
         how.setText("To add it: touch and hold an empty spot on the home screen → Widgets → "
                 + "Harvest Watch → drag \"Harvest Watch forecast\" onto the screen.\n\n"
-                + "Make it bigger (touch and hold it, then drag its edges) to see more: the wind for "
-                + "the next 24 hours, then the Daily Briefing, the marine forecast, seas and pressure, "
-                + "the next days, tides and sun.\n\n"
+                + "Make it about full height (touch and hold it, then drag its edges). The tabs at its bottom "
+                + "switch between Now, Days (the Bahamas Met forecast, \u2605 where the models disagree) "
+                + "and Sea (marine forecasts, tides, sun and moon).\n\n"
                 + "It refreshes about every 30 minutes; tap ↻ on it to refresh now. Tap any part to "
                 + "open that page of Harvest Watch.");
         col.addView(how);
@@ -114,7 +127,7 @@ public class MainActivity extends Activity {
 
     private void showPreview() {
         try {
-            View v = ForecastWidget.build(this, previewW, previewH).apply(this, preview);
+            View v = ForecastWidget.build(this, 0, previewW, previewPage).apply(this, preview);
             preview.removeAllViews();
             preview.addView(v);
         } catch (Exception ignored) {

@@ -1,13 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- As the iPhone widget and the app (light) -->
     <color name="w_bg">#F4F1EA</color>
+    <color name="w_card">#FFFFFF</color>
+    <color name="w_chip">#E9E4D8</color>
     <color name="w_ink">#14212D</color>
     <color name="w_muted">#5F6F80</color>
     <color name="w_accent">#1F6F9A</color>
     <color name="w_warn">#C2841B</color>
     <color name="w_bad">#C6372C</color>
+    <color name="w_badbg">#FBE3E0</color>
+    <color name="w_advbg">#FFF1D6</color>
+    <color name="w_advink">#8A5A00</color>
+    <color name="w_rain">#2F7FD0</color>
+    <color name="w_star">#E2A63C</color>
     <color name="w_grid">#1A14212D</color>
     <color name="w_night">#1414212D</color>
+    <color name="w_line">#1A14212D</color>
     <color name="icon_bg">#1F6F9A</color>
 </resources>
