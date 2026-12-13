@@ -85,7 +85,7 @@ def nmea_ok(line):
     for ch in body: got ^= ord(ch)
     return got == want
 
-# ---- Wind filter (same block in sensors.py, guard.py and frame.py) --------
+# ---- Wind filter (same block in sensors.py, guard.py and frame.py; the gust part differs, below)
 # Every wind reading passes through here before it can reach true wind, the
 # gust or the gust alarm. Readings that are thrown out or fixed:
 #   - MWV sentences with a bad checksum
@@ -95,14 +95,14 @@ def nmea_ok(line):
 #   - paddlewheel speed over BOAT_MAX_KT; and at anchor (GPS speed under
 #     UNDERWAY_SOG) the paddlewheel is ignored for true wind altogether, because
 #     it only reads the current going past and apparent wind IS true wind
-# A gust must also last a few seconds: GustFilter takes the median true wind of
-# the last GUST_HOLD_SEC seconds (never fewer than GUST_KEEP readings), so a
-# short burst of bad readings can't become the gust.
+# The gust shown (here and on the cabin frame) is the highest single reading
+# of true wind, as NOAA defines a gust; PeakFilter drops only a lone spike.
+# guard.py's gust ALARM instead takes the median of the last GUST_HOLD_SEC
+# seconds (GustFilter), so one stray reading can't wake you.
 WIND_MAX_KT   = 70.0    # apparent wind above this is garbage
 BOAT_MAX_KT   = 12.0    # paddlewheel above this is garbage (IP380 hull speed ~7.5 kt)
 UNDERWAY_SOG  = 1.0     # GPS speed below this = anchored or moored
-GUST_HOLD_SEC = 5.0     # gust = median true wind over this many seconds...
-GUST_KEEP     = 5       # ...but always over at least the last 5 readings
+SPIKE_KT      = 12.0    # a gust reading this far above the readings either side is a glitch
 _MWV_TO_KT = {'N': 1.0, 'K': 0.539957, 'M': 1.943844}
 wind_log = {}           # what the filter threw out or converted -> count
 
@@ -150,40 +150,46 @@ def true_wind_boat_speed(stw, sog):
     if sog is not None and sog < UNDERWAY_SOG: return 0.0   # at anchor
     return stw if 0 <= stw <= BOAT_MAX_KT else 0.0
 
-class GustFilter:
-    """Raw true-wind readings in, gust candidates out. Returns None until
-    there are at least 3 readings."""
+class PeakFilter:
+    """The gust is the highest single reading of true wind (NOAA: the maximum
+    instantaneous wind speed). Readings in; out comes the reading before, with
+    whatever was passed along with it, if it counts. It doesn't if it's more
+    than SPIKE_KT above the readings either side of it (a glitch: real wind
+    doesn't jump and fall straight back between two readings), or if there's
+    no other reading within 3 s of it. One reading late, as a spike only
+    shows once the next reading is in."""
     def __init__(self):
-        self.buf = deque()
-    def add(self, now, tws):
-        self.buf.append((now, tws))
-        while self.buf and (now - self.buf[0][0] > 60 or
-                            (len(self.buf) > GUST_KEEP and now - self.buf[0][0] > GUST_HOLD_SEC)):
-            self.buf.popleft()
-        if len(self.buf) < 3: return None
-        s = sorted(v for _, v in self.buf); n = len(s)
-        return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+        self.prev = self.cur = None          # (epoch, knots, extra...)
+    def add(self, now, tws, *extra):
+        out, c = None, self.cur
+        nxt = (now, tws) + extra
+        if c is not None:
+            nb = [x[1] for x in (self.prev, nxt) if x is not None and abs(x[0] - c[0]) <= 3]
+            if nb and c[1] - max(nb) <= SPIKE_KT:
+                out = c
+        self.prev, self.cur = c, nxt
+        return out
 # ---- end of wind filter ----------------------------------------------------
 
 # ---- Gust: peak TRUE wind over the trailing hour ---------------------------
-# Same method as the cabin frame (frame.py) and the gust alarm (guard.py):
-# every trusted wind sentence becomes a true-wind sample, GustFilter knocks out
-# short bursts of bad readings, and the highest filtered value in the last hour
-# is the gust. Published as gustKn / gustDirDeg / gustAt for the Instruments tab.
+# Same method as the cabin frame (frame.py): every trusted wind sentence becomes
+# a true-wind reading, PeakFilter drops lone spikes, and the highest single
+# reading in the last hour is the gust (NOAA's maximum instantaneous wind).
+# Published as gustKn / gustDirDeg / gustAt for the Instruments tab.
 GUST_WINDOW = int(os.environ.get("GUST_WINDOW", "3600"))
 gust_hist = deque()                    # (epoch, knots, true dir or None)
-_gust_filter = GustFilter()
+_gust_filter = PeakFilter()
 
 def gust_sample(awa, aws):
     twa, tws = true_wind(awa, aws, true_wind_boat_speed(fresh('boatspd'), fresh('sog')))
     now = time.time()
-    g = _gust_filter.add(now, tws)
-    if g is None: return
     hdg = fresh('hdg_mag')
     twd = None
     if hdg is not None:
         twd = (hdg + variation()[0] + twa) % 360
-    gust_hist.append((now, g, twd))
+    g = _gust_filter.add(now, tws, twd)          # the reading before this one, if it counts
+    if g is None: return
+    gust_hist.append(g)
     while gust_hist and now - gust_hist[0][0] > GUST_WINDOW:
         gust_hist.popleft()
 

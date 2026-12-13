@@ -647,6 +647,14 @@ def true_wind(awa, aws, stw):
     return norm180(twa), tws
 
 
+def inst_tws(st):
+    """True wind speed from the latest readings, or None."""
+    awa, aws, stw = st.get("awa_raw"), st.get("aws"), st.get("stw")
+    if awa is None or aws is None or stw is None:
+        return None
+    return true_wind(norm180(awa - AWA_OFFSET_DEG), aws, stw)[1]
+
+
 def state_now(st):
     """The frame's state, with Sailing turned to Motoring when the engine's on."""
     rpm = st.get("rpm")
@@ -771,6 +779,7 @@ def run_logger(stream, args):
     # changes wall-clock pace only, not the logging rate.
 
     sim_seconds = 0
+    peak = None                                  # strongest true wind reading since the last row
     base = datetime.now(timezone.utc)
     trip = None if args.simulate else Trip()     # fake data mustn't touch the real trip
     trip_err = [False]
@@ -791,7 +800,7 @@ def run_logger(stream, args):
                 sync.trip_ended(summ)
                 if summ.get("why") == "stopped":
                     bst.set("anchored", "auto")
-            book = Logbook(on_trip_end=ended, on_trip_start=started, drive=sync.drive)
+            book = Logbook(on_trip_end=ended, on_trip_start=started, drive=sync.drive, logs=log_dir)
             sync.on_built = book.load_drive      # the polar data's sailing/motoring -> the logbook
         except Exception as exc:                 # never stops the polar log
             print("[logbook] not started: {!r}".format(exc), file=sys.stderr)
@@ -803,9 +812,13 @@ def run_logger(stream, args):
                 sim_seconds += 1
                 now = sim_seconds
             else:
-                parse(line, st)
+                typ = parse(line, st)
                 if args.simulate:
                     continue
+                if typ in ("MWV", "VWR") and book is not None:     # the logbook's gust: every reading counts
+                    w = inst_tws(st)
+                    if w is not None and (peak is None or w > peak):
+                        peak = w
                 now = time.monotonic()
             if now - last_tick < tick:
                 continue
@@ -820,10 +833,13 @@ def run_logger(stream, args):
                         trip_err[0] = True
             row = sample(st, stamp)
             if book is not None:                  # wraps its own errors
+                tws = row["tws"] if row else None
                 book.update(time.time(), st.get("lat", 10), st.get("lon", 10), st.get("sog"),
                             row["state"] if row else state_now(st),
-                            row["tws"] if row else None, row["twd"] if row else None,
-                            row["heel"] if row else None)
+                            tws, row["twd"] if row else None,
+                            row["heel"] if row else None,
+                            gust=max(x for x in (peak, tws) if x is not None) if (peak is not None or tws is not None) else None)
+                peak = None
             if row is None:
                 continue
             if row["state"] == "anchored":      # anchored time stays out entirely
