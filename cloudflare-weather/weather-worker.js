@@ -1537,7 +1537,8 @@ async function offshoreSection(e, id, notes, name) {
       if (like.length === 1) o = parseZoneText(txt, like[0][0]);
     }
     if (o.periods.length) return { ...o, updated: issued };
-    notes.push(`${label} ${issued}: no ${id}; zones ${zoneList(txt).map(z => `${z[0]} ${z[1].slice(0, 28)}`).join('; ')}`.slice(0, 700));
+    const zl = zoneList(txt);                           // which zones it has, Caribbean ones short
+    notes.push(`${label} ${issued}: no ${id}; zones ${zl.map(z => /^caribbean|^gulf|^sw gulf|^se gulf|^nw gulf/i.test(z[1]) ? z[0] : `${z[0]} ${z[1].slice(0, 60)}`).join('; ')}`.slice(0, 2500));
     return null;
   };
   const tried = new Set();
