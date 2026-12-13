@@ -773,7 +773,7 @@ body.full-wx .alarm-banner { top:env(safe-area-inset-top); }
 
 /* toast */
 .toast { position:fixed; left:50%; top:calc(70px + env(safe-area-inset-top)); transform:translateX(-50%) translateY(-12px); opacity:0; z-index:900; background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; font-size:13.5px; font-weight:600; transition:.25s; pointer-events:none; max-width:90vw; text-align:center; }
-.toast.show { opacity:1; transform:translateX(-50%); }
+.toast.show { opacity:1; transform:translateX(-50%); pointer-events:auto; }   /* takes the tap that closes it, so nothing under it is hit */
 
 /* leaflet bits */
 .boat-dot { width:14px; height:14px; border-radius:50%; background:var(--accent); border:2.5px solid #fff; box-shadow:0 0 6px rgba(0,0,0,.4); transform:translate(-50%,-50%); }
@@ -1595,6 +1595,12 @@ function toast(msg, ms) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms || 2600);
 }
+// Any tap closes a message that's showing: on it, or anywhere else (where the
+// tap then does whatever it does). The tap that opens one comes first, so it
+// doesn't close it.
+document.addEventListener('pointerdown', () => {
+  const t = $('toast'); if (t && t.classList.contains('show')) { t.classList.remove('show'); clearTimeout(t._h); }
+}, true);
 const snoozed = () => Date.now() < (S.snoozeUntil || 0);
 
 // Coordinates, as typed, pasted, or texted across from another phone.
@@ -3036,10 +3042,10 @@ function fcWarnTip(i, id) {
   const also = others.filter(x => fcWarnList(FC.models[x.id].h, i).length).map(x => x.label);
   const w0 = w.length ? w.join(', ') : 'no warning';
   toast(`⚠ ${when} · ${m.label || id}: ${w0[0].toUpperCase() + w0.slice(1)}.`
-    + (!others.length ? '' : also.length ? ` Also warned by ${also.join(', ')}.` : ' None of the other models shown warns for this hour.'), 9000);
+    + (!others.length ? '' : also.length ? ` Also warned by ${also.join(', ')}.` : ' None of the other models shown warns for this hour.'), 30000);
 }
 function fcWarnHelp() {
-  toast('⚠ marks an hour where the main model forecasts wind 20 kn or more, gusts 25 kn or more, thunderstorms, or pressure falling 3 hPa or more in 3 hours. Orange is the stronger kind. Tap a ⚠ for the details.', 9000);
+  toast('⚠ marks an hour where the main model forecasts wind 20 kn or more, gusts 25 kn or more, thunderstorms, or pressure falling 3 hPa or more in 3 hours. Orange is the stronger kind. Tap a ⚠ for the details.', 30000);
 }
 function mTip(id) {
   const m = MODELS.find(x => x.id === id) || {}, r = FC && FC.models[id];
@@ -3438,8 +3444,9 @@ function vaGraph(H, models) {
   const path = pts => { let d = '', prev = null; for (const [t, v] of pts) { if (v === null || v !== v) { prev = null; continue; } d += (prev !== null && t - prev <= 2 * 3600000 ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(v).toFixed(1); prev = t; } return d; };
   for (const m of models) svg += `<path d="${path(H.map(h => [h.t, h.f && h.f[m.id] ? h.f[m.id][0] : null]))}" fill="none" stroke="${m.id === 'ecmwf' ? '#8a94a0' : m.bg}" stroke-width="1.6" opacity=".9"/>`;
   svg += `<path d="${path(H.map(h => [h.t, h.ws]))}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
-  return svg + '</svg><div class="dash-key"><span><i style="background:var(--ink)"></i>Measured at the boat</span>'
-    + models.map(m => `<span><i style="background:${m.id === 'ecmwf' ? '#8a94a0' : m.bg}"></i>${m.label}</span>`).join('') + '<span>knots</span></div>';
+  // the key's swatches are lines (a top border), so they take the colour as border-top-color
+  return svg + '</svg><div class="dash-key"><span><i style="border-top-color:var(--ink)"></i>Measured at the boat</span>'
+    + models.map(m => `<span><i style="border-top:2px solid ${m.id === 'ecmwf' ? '#8a94a0' : m.bg}"></i>${m.label}</span>`).join('') + '<span>knots</span></div>';
 }
 
 // ═══ FORECAST DASHBOARD ════════════════════════════════════════════
