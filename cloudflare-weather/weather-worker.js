@@ -1524,17 +1524,18 @@ async function offshoreSection(e, id, notes, name) {
       notes.push(`tgftp ${kind}: no periods`);
     } catch (err) { notes.push(`tgftp ${kind}: ${String(err.message || err).slice(0, 50)}`); }
   }
-  // 2. NHC's own offshore forecasts, asked for by name: the SW N Atlantic and Caribbean
-  // (OFFNT3, which has the Bahamas) and the Gulf (OFFNT4); then NWS's text server's copy.
+  // 2. The Atlantic offshore forecasts, asked for by name: NHC's Caribbean and tropical
+  // Atlantic (OFFNT3) and Gulf (OFFNT4), OPC's (OFFNT1, OFFNT2) and OFFNT5; then NWS's
+  // text server's copy of OFFNT3. (The Bahamas zone left OFFNT3 when NHC renumbered.)
   const hdr = { 'User-Agent': e.NWS_UA, 'Accept': 'application/ld+json' };
   const tryText = (txt, issued, label) => {
     if (!txt) return null;
     const at = nwsTime(issued);
     if (at === null || marineOld(at)) { notes.push(`${label}: out of date (${issued || 'no issue time'})`); return null; }
     let o = parseZoneText(txt, id, name);
-    if (!o.periods.length && name) {                    // renamed as well as renumbered: one zone named like it
-      const w = normName(name).split(' ')[0], like = zoneList(txt).filter(z => normName(z[1]).split(' ')[0] === w);
-      if (like.length === 1) o = parseZoneText(txt, like[0][0]);
+    if (!o.periods.length && name) {                    // renamed as well as renumbered: the zone named most like it
+      const z = likeZone(zoneList(txt), name);
+      if (z) o = parseZoneText(txt, z[0]);
     }
     if (o.periods.length) return { ...o, updated: issued };
     const zl = zoneList(txt);                           // which zones it has, Caribbean ones short
@@ -1542,7 +1543,7 @@ async function offshoreSection(e, id, notes, name) {
     return null;
   };
   const tried = new Set();
-  for (const loc of ['NT3', 'NT4']) {
+  for (const loc of ['NT3', 'NT2', 'NT1', 'NT4', 'NT5']) {
     try {
       const g = ((await getJson(`https://api.weather.gov/products/types/OFF/locations/${loc}`, hdr, 0)) || {})['@graph'] || [];
       if (!g[0]) { notes.push(`OFF${loc}: none`); continue; }
@@ -1578,6 +1579,18 @@ async function offshoreSection(e, id, notes, name) {
     notes.push(`OFF: ${id}${name ? ` (${name})` : ''} not in the latest ${seen.size} (${codes.join(' ')})`);
   } catch (err) { notes.push(`OFF list: ${String(err.message || err).slice(0, 50)}`); }
   return { periods: [] };
+}
+// The zone named most like `name` (a renamed zone): it must share the name's first word
+// ("Bahamas"), and not only as a landmark ("E of Bahamas"), then the most other words;
+// null if none, or a tie.
+const ZSTOP = new Set(['including', 'of', 'the', 'and', 'to', 'from', 'between', 'n', 's', 'e', 'w']);
+export function likeZone(list, name) {
+  const words = normName(name).split(' ').filter(w => !ZSTOP.has(w)), first = words[0];
+  const sc = list.map(z => { const n = normName(z[1]), zw = new Set(n.split(' '));
+    return [z, zw.has(first) && !new RegExp(`\\bof ${first}\\b`).test(n) ? words.filter(w => zw.has(w)).length : 0]; }).filter(x => x[1] > 0);
+  if (!sc.length) return null;
+  const top = Math.max(...sc.map(x => x[1])), best = sc.filter(x => x[1] === top);
+  return best.length === 1 ? best[0][0] : null;
 }
 // Every zone in a text product: [[id, name]], in order.
 export function zoneList(txt) {
