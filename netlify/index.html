@@ -3904,9 +3904,9 @@ const GRIDS = {};   // memory only, for this visit
 // ─── pre-built maps (GitHub Pages) ─────────────────────────────
 // A GitHub Actions job builds the whole region from each model run
 // (tools/wxmaps/build_maps.py) and publishes one small PNG per variable
-// per time step. Those load straight away, wherever you pan. Anything not
-// pre-built (UKMO, ICON, currents, or outside the region) falls back to
-// the Pi's on-demand grids in Firestore.
+// per time step. Those load straight away, wherever you pan. Every model
+// in the forecast table is built (UKMO and ICON since Dec 2026), plus
+// waves and currents. Outside the region a map is shown as unavailable.
 const MAPS_BASE = 'https://sailingharvestmoon.github.io/HarvestWatch/';
 const PRE = { index: null, fetched: 0, loading: null };
 function loadPreIndex() {
@@ -5098,7 +5098,7 @@ function wmOpenOptions(k) {
     <div class="wm-grid">${WM_LAYERS.map(l => `<button class="wm-opt ${l.id === cfg.layer ? 'on' : ''}" ${PRE.index && !(l.marine ? wmAvail(cfg.model, l.id) : MODELS.some(m => wmAvail(m.id, l.id))) ? 'disabled' : ''} onclick="wmPick('layer','${l.id}')"><span>${l.ico}</span>${l.label}</button>`).join('')}</div>
     <div class="wm-h">Forecast Model${lay.grid === 'current' ? '<small>Currents come from NOAA’s RTOFS ocean model</small>' : lay.marine ? '<small>Waves and sea temperature come from one marine model</small>' : ''}</div>
     <div class="wm-grid">${MODELS.map(m => `<button class="wm-opt ${m.id === cfg.model ? 'on' : ''}" ${lay.marine || (PRE.index && !wmAvail(m.id, cfg.layer)) ? 'disabled' : ''} onclick="wmPick('model','${m.id}')">${m.label}</button>`).join('')}</div>
-    ${lay.marine ? '' : '<p style="font-size:12.5px;color:rgba(255,255,255,.6);margin:6px 2px 4px;">Dimmed = not in the maps for this layer. UKMO and ICON are in the forecast table only.</p>'}
+    ${lay.marine ? '' : '<p style="font-size:12.5px;color:rgba(255,255,255,.6);margin:6px 2px 4px;">Dimmed = not in the maps for this layer.</p>'}
     <div class="wm-h">Resolution</div>
     <div class="wm-grid"><button class="wm-opt on" disabled style="opacity:1">${wmRes(cfg, lay)}</button></div>
     <div class="tg"><span>Isobars<small>Pressure lines over the colours</small></span>${sw(WMP.iso, 'WMP.iso=this.checked;wmSavePrefs();wmDrawAll(false)')}</div>
@@ -7572,7 +7572,7 @@ function pxRouteRun(F, M, Lm, pts, t0, o) {     // run to the end (tests, and sh
 // routing around weather yet. Routes and limits are kept in Firestore
 // (weather/<vessel>-passage), nothing on the phone.
 const PX_URL = `${FSB}/weather/${VESSEL}-passage`;
-const PX_MODELS = ['ecmwf', 'gfs', 'aifs', 'hrrr'];      // NAM gone: no new runs since 3 Nov 2026
+const PX_MODELS = ['ecmwf', 'gfs', 'ukmo', 'icon', 'aifs', 'hrrr'];      // NAM gone: no new runs since 3 Nov 2026
 const PX_DEF = { routes: [], cur: '', speed: 5.5, lim: { wind: 25, gust: 32, wave: 8, up: 15, wac: 15 }, models: ['ecmwf', 'gfs', 'aifs'], within: 3,
                  mode: 'plan', every: 12, day: false, r: { pct: 85, lpct: 100, rpolar: 'new', motorBelow: 4, motorKn: 6, gph: 0.95, keep: true, minDepth: 20, waves: true } };
 const PX_LIMS = [
