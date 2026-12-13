@@ -387,6 +387,7 @@ public class ForecastWidget extends AppWidgetProvider {
         List<String[]> near = Forecast.nearTides(x.now == null ? null : Store.str(x.now, "tides"));
         List<String[]> nas = x.f.nassauTides(x.tz);
         if (!near.isEmpty() || !nas.isEmpty()) {
+            v.addView(pg, new RemoteViews(c.getPackageName(), R.layout.w_divider));     // seas above, tides below
             v.addView(pg, sec(c, "🌗 Tides"));
             if (!near.isEmpty()) {
                 String st = Store.str(x.now, "tideStation");
