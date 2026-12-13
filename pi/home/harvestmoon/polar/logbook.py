@@ -20,9 +20,18 @@ Trips shorter than MIN_NM (re-anchoring, a long swing) are dropped.
 
 Each trip keeps: start and end time and place, distance, time sailing and
 motoring, top speed (30-second average), average speed, top wind (1-minute
-average of true wind), strongest gust (5 seconds), average wind and the
-direction it came from, most heel, and the track: a point about every 20 s
-once she has moved 25 m, with speed, wind and sail/motor.
+average of true wind), strongest gust, average wind and the direction it
+came from, most heel, and the track: a point about every 20 s once she has
+moved 25 m, with speed, wind and sail/motor.
+
+THE GUST is the highest single reading of true wind, as NOAA defines a gust
+(the maximum instantaneous wind speed): the logger passes the strongest
+reading in each second, not an average. A reading over GUST_MAX_KN, or a lone
+spike more than SPIKE_KN above the seconds either side of it, is a sensor
+glitch and doesn't count. Trips logged before this (when the gust was the best
+5-second average) are worked out again from the polar logs (~/polar_logs, one
+row a second) once, at start; "gi" in a trip marks a gust found this way
+(-1: no log left to work it out from, so the 5-second figure stays).
 
 SAILING OR MOTORING is first logged from the switch (the frame's buttons, the
 app, the engine's rpm). After every polar build the polar data has its say
@@ -49,6 +58,9 @@ there's often no internet for days):
 """
 
 import bisect
+import calendar
+import csv
+import glob
 import hashlib
 import json
 import math
@@ -86,6 +98,8 @@ UP_EVERY_S = 300       # trip under way: upload this often
 UP_POINTS = 800        # most points in an uploaded track
 KEEP_TRIPS = 400       # summaries in the app's logbook document
 M_PER_NM = 1852.0
+GUST_MAX_KN = 80.0     # a true wind reading over this is a glitch
+SPIKE_KN = 12.0        # ... and so is one this far above the seconds either side
 
 
 def hav(a, b):
@@ -137,6 +151,29 @@ class Avg:
             else:
                 self.s += v
             self.n += 1
+        return out
+
+
+class Peak:
+    """The strongest gust: the highest single reading, a reading a second
+    (None for a second without one). add() returns the reading before this one
+    if it counts, else None: one second late, as a lone spike only shows once
+    the next second is in. Readings over GUST_MAX_KN don't count, nor one more
+    than SPIKE_KN above the readings either side (one side, at a gap)."""
+
+    def __init__(self):
+        self.prev = self.cur = None
+        self.t = None
+
+    def add(self, now, v):
+        if self.t is not None and not (0 < now - self.t <= 3):    # a gap, or the clock went back
+            self.prev = self.cur = None
+        out, c = None, self.cur
+        if c is not None and c <= GUST_MAX_KN:
+            nb = [x for x in (self.prev, v) if x is not None]
+            if nb and c - max(nb) <= SPIKE_KN:
+                out = c
+        self.prev, self.cur, self.t = c, v, now
         return out
 
 
@@ -195,7 +232,7 @@ def thin(track, n):
 
 
 class Logbook:
-    def __init__(self, folder="~/logbook", upload=True, on_trip_end=None, on_trip_start=None, drive=None):
+    def __init__(self, folder="~/logbook", upload=True, on_trip_end=None, on_trip_start=None, drive=None, logs=None):
         self.dir = os.path.expanduser(folder)
         self.tdir = os.path.join(self.dir, "tracks")
         os.makedirs(self.tdir, exist_ok=True)
@@ -213,7 +250,7 @@ class Logbook:
         self.gen = 0
         self.saved = 0.0
         self.err_t = 0.0
-        self.a_sog, self.a_tws, self.a_gust = Avg(30), Avg(60), Avg(5)
+        self.a_sog, self.a_tws, self.peak = Avg(30), Avg(60), Peak()
         self.a_twd, self.a_heel = Avg(60, angle=True), Avg(10)
         self.trips = []
         try:
@@ -230,6 +267,9 @@ class Logbook:
         self.stop = threading.Event()
         if upload:
             threading.Thread(target=self._house, name="logbook", daemon=True).start()
+        self.logs = logs
+        if logs and any(x.get("t1") and not x.get("gi") for x in self.trips):
+            threading.Thread(target=self.regust, args=(logs,), name="logbook-gusts", daemon=True).start()
 
     # ---- saved state ----------------------------------------------------
     def _load_state(self):
@@ -260,22 +300,24 @@ class Logbook:
             self.pending[k] = self.gen
 
     # ---- from the logger, once a second ---------------------------------
-    def update(self, now, lat, lon, sog, state, tws=None, twd=None, heel=None):
+    def update(self, now, lat, lon, sog, state, tws=None, twd=None, heel=None, gust=None):
+        """gust: the strongest single reading of true wind this second (tws,
+        the latest, if not given)."""
         try:
             with self.lock:
-                self._update(now, lat, lon, sog, state, tws, twd, heel)
+                self._update(now, lat, lon, sog, state, tws, twd, heel, tws if gust is None else gust)
         except Exception as exc:              # never stop the polar log
             if time.time() - self.err_t > 3600:
                 log("error: {!r}".format(exc))
                 self.err_t = time.time()
 
-    def _update(self, now, lat, lon, sog, state, tws, twd, heel):
+    def _update(self, now, lat, lon, sog, state, tws, twd, heel, gust):
         ok = (lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180
               and not (abs(lat) < 1e-6 and abs(lon) < 1e-6))
         if self.trip and self.seen_t and now - self.seen_t > GAP_S:
             self._end(self.seen_t, None, None, "the Vesper went quiet")
         v = self.a_sog.add(now, sog)
-        g = self.a_gust.add(now, tws)
+        g = self.peak.add(now, gust)
         w = self.a_tws.add(now, tws)
         self.a_twd.add(now, twd)
         h = self.a_heel.add(now, abs(heel) if heel is not None else None)
@@ -373,7 +415,7 @@ class Logbook:
     # ---- trips ----------------------------------------------------------
     def _start(self, t0, lat, lon, now, why):
         tid = str(int(t0))
-        self.trip = {"id": tid, "t0": t0, "a": [round(lat, 5), round(lon, 5)], "why": why,
+        self.trip = {"id": tid, "t0": t0, "a": [round(lat, 5), round(lon, 5)], "why": why, "gi": 1,
                      "s": new_stats(), "snap": new_stats(), "crumb": [lat, lon], "crumb_t": t0,
                      "tick": now, "pt_t": 0.0, "m": -1, "still": [lat, lon, now]}
         self.away, self.cand = 0, None
@@ -463,6 +505,10 @@ class Logbook:
         os.replace(tmp, path)
         summ = self.summary(t, t1, b, len(track))
         summ["why"] = why
+        if t.get("gi"):
+            summ["gi"] = 1
+        elif self.logs:                       # under way when the gust changed: work it out from the log
+            threading.Thread(target=self.regust, args=(self.logs,), name="logbook-gusts", daemon=True).start()
         self._drive_one(summ)                 # a polar build during the trip may already cover some of it
         self.trips = [x for x in self.trips if x.get("id") != t["id"]]
         self.trips.insert(0, summ)
@@ -534,6 +580,74 @@ class Logbook:
             for k in ("sail_s0", "motor_s0", "fx"):
                 summ.pop(k, None)
         return was != (summ.get("sail_s"), summ.get("motor_s"), summ.get("fx"))
+
+    def regust(self, logs):
+        """The strongest gust of each finished trip from before the gust was the
+        highest single reading, worked out again from the polar logs (a row a
+        second, each with the true wind at that second)."""
+        logs = os.path.expanduser(logs)
+        with self.lock:
+            todo = [(x["t0"], x["t1"], x["id"]) for x in self.trips if x.get("t1") and x.get("t0") and not x.get("gi")]
+        if not todo:
+            return
+        days = set()
+        for t0, t1, _ in todo:
+            for d in range(int(t0) // 86400, int(t1) // 86400 + 1):
+                days.add(time.strftime("%Y-%m-%d", time.gmtime(d * 86400)))
+        best = {tid: None for _, _, tid in todo}
+        peaks = {tid: Peak() for _, _, tid in todo}
+        seen = set()
+        epoch = {}
+        for day in sorted(days):
+            for path in sorted(glob.glob(os.path.join(logs, "polar_{}*.csv".format(day)))):
+                try:
+                    with open(path, newline="") as fh:
+                        for n, r in enumerate(csv.DictReader(fh)):
+                            if n % 20000 == 19999:
+                                time.sleep(0.05)      # a one-off in the background: leave the logger room
+                            utc = r.get("utc") or ""
+                            k = utc[:16]
+                            m = epoch.get(k)
+                            if m is None:
+                                try:
+                                    m = epoch[k] = calendar.timegm(time.strptime(k, "%Y-%m-%dT%H:%M"))
+                                except ValueError:
+                                    continue
+                            try:
+                                now = m + int(utc[17:19])
+                                v = float(r.get("tws") or "nan")
+                            except ValueError:
+                                continue
+                            if v != v:
+                                v = None
+                            for t0, t1, tid in todo:
+                                if t0 <= now <= t1:
+                                    seen.add(tid)
+                                    g = peaks[tid].add(now, v)
+                                    if g is not None and (best[tid] is None or g > best[tid]):
+                                        best[tid] = g
+                except OSError as exc:
+                    log("gusts: {} not read: {!r}".format(os.path.basename(path), exc))
+        changed = []
+        with self.lock:
+            for x in self.trips:
+                tid = x.get("id")
+                if tid not in best or x.get("gi"):
+                    continue
+                if best[tid] is not None:
+                    x["gust"], x["gi"] = round(best[tid], 1), 1
+                elif tid not in seen:
+                    x["gi"] = -1                  # no log left for it: the 5-second gust stays
+                else:
+                    x["gi"] = 1                   # logged, but no wind readings
+                changed.append(tid)
+            if changed:
+                save_json(os.path.join(self.dir, "trips.json"), self.trips)
+                self._mark("index", *changed)
+                self._save(force=True)
+        if changed:
+            log("strongest gust worked out again (highest single reading) for {} trip{}".format(
+                len(changed), "" if len(changed) == 1 else "s"))
 
     def drive_track(self, track):
         """A finished trip's track with each point's sailing/motoring as the

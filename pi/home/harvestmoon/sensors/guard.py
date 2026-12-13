@@ -184,7 +184,7 @@ def nmea_ok(line):
     for ch in body: got ^= ord(ch)
     return got == want
 
-# ---- Wind filter (same block in sensors.py, guard.py and frame.py) --------
+# ---- Wind filter (same block in sensors.py, guard.py and frame.py; the gust part differs, below)
 # Every wind reading passes through here before it can reach true wind, the
 # gust or the gust alarm. Readings that are thrown out or fixed:
 #   - MWV sentences with a bad checksum
@@ -194,9 +194,11 @@ def nmea_ok(line):
 #   - paddlewheel speed over BOAT_MAX_KT; and at anchor (GPS speed under
 #     UNDERWAY_SOG) the paddlewheel is ignored for true wind altogether, because
 #     it only reads the current going past and apparent wind IS true wind
-# A gust must also last a few seconds: GustFilter takes the median true wind of
-# the last GUST_HOLD_SEC seconds (never fewer than GUST_KEEP readings), so a
-# short burst of bad readings can't become the gust.
+# For the gust ALARM a gust must also last a few seconds: GustFilter takes the
+# median true wind of the last GUST_HOLD_SEC seconds (never fewer than GUST_KEEP
+# readings), so a short burst of bad readings can't wake you. (The gust shown on
+# the Instruments tab and the cabin frame is the highest single reading instead,
+# NOAA's maximum instantaneous wind: PeakFilter in sensors.py and frame.py.)
 WIND_MAX_KT   = 70.0    # apparent wind above this is garbage
 BOAT_MAX_KT   = 12.0    # paddlewheel above this is garbage (IP380 hull speed ~7.5 kt)
 UNDERWAY_SOG  = 1.0     # GPS speed below this = anchored or moored
