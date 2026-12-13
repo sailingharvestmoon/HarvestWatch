@@ -82,6 +82,7 @@ final class WindChart {
         txt.setTextSize(9.5f * dp);
 
         float top = 24 * dp;              // arrows and speeds above the bars
+        final float speedY = top - 2 * dp;
         boolean storms = false;
         for (int k = 0; k < n && code != null; k++) if (val(code, i0 + k) >= 95) storms = true;
         float boltY = top + 9 * dp;       // a row of its own for the storm marks, under the speeds
@@ -172,7 +173,7 @@ final class WindChart {
             if (!Double.isNaN(d)) arrow(cv, cx, 6.5f * dp, 5.5f * dp, (float) d, col.ink);
             if (!Double.isNaN(s)) {
                 txt.setTypeface(Typeface.DEFAULT_BOLD);
-                cv.drawText(String.valueOf(Math.round(s)), cx, top - 2 * dp, txt);
+                cv.drawText(String.valueOf(Math.round(s)), cx, speedY, txt);
             }
             String label = hour == 0 ? dayName(t) : hour == 12 ? "12p" : hour > 12 ? (hour - 12) + "p" : hour + "a";
             cv.drawText(label, cx, h - 2 * dp, lab);

@@ -85,4 +85,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la shots || exit 0
+          find shots -type f -empty -delete
           gh release upload android-widget shots/* --clobber
