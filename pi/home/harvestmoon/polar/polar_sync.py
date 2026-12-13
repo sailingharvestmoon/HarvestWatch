@@ -10,10 +10,10 @@ for the passage router in the app:
   * once a day after 04:00 if there are new logs since the last build,
   * ten minutes after the first start on a Pi that has never built one.
 
-The build uses the 70th percentile of measured speed - what she does on an
-ordinary day, not her best - which is the honest number for passage
+The build uses the 70th percentile of measured speed - what the boat does on an
+ordinary day, not its best - which is the honest number for passage
 planning (see POLAR_README.md). Unmeasured cells come from the design
-estimate, scaled by how she compares where she has been measured.
+estimate, scaled by how the boat compares where it has been measured.
 
 Files (next to this one):
   polar_auto.pol     the table in the usual .pol format
@@ -61,11 +61,8 @@ PROJECT_ID = os.environ.get("PROJECT_ID", "harvest-moon-watch").strip()
 VESSEL_ID = os.environ.get("VESSEL_ID", "harvest-moon").strip()
 FS = "https://firestore.googleapis.com/v1/projects/{}/databases/(default)/documents".format(PROJECT_ID)
 PERCENTILE = 70
-# Learn only from this day on: the first sail with the Max-Prop 3 (it has far
-# less drag under sail than the old propeller). The app can change it (cfg
-# field "since"; "all" for every day). Sailing before it makes a second polar,
-# polars/<vessel>-before: the old propeller, kept for comparison and as the
-# router's fallback until the new one has enough measured.
+# Learn only from this day on; earlier days are left out of the polar. The app
+# can change it (cfg field "since"; "all" for every day).
 LEARN_FROM_DEFAULT = "2026-10-23"
 DAILY_HOUR = 4
 BUILD_VERSION = 10         # bump when polar_build.py changes how it reads the logs: rebuilds at once
@@ -80,8 +77,7 @@ class PolarSync:
         self.log_dir = os.path.expanduser(log_dir)
         self.json = os.path.join(folder, "polar.json")
         self.pol = os.path.join(folder, "polar_auto.pol")
-        self.json_b = os.path.join(folder, "polar_before.json")
-        self.pol_b = os.path.join(folder, "polar_before.pol")
+        self.folder = folder
         self.out = os.path.join(folder, "polar_build.log")
         self.cfg_path = os.path.join(folder, "polar_cfg.json")
         self.days_dir = os.path.join(folder, "polar_days")
@@ -94,6 +90,7 @@ class PolarSync:
         self.why = ""
         self.started = time.time()
         self.next_up, self.backoff = 0.0, 60.0
+        self.drop_at = 0.0
         self.st = {}
         try:
             with open(self.state_path) as fh:
@@ -183,17 +180,8 @@ class PolarSync:
                 self._upload(m)
             if now >= self.next_up:
                 self._upload_days()
-            if now >= self.next_up and os.path.exists(self.json_b):
-                mb = os.path.getmtime(self.json_b)
-                if mb > self.st.get("uploaded_b", 0):
-                    try:
-                        with open(self.json_b) as fh:
-                            self._patch("polars/{}-before".format(VESSEL_ID), fh.read())
-                        self.st["uploaded_b"] = mb
-                        self._save()
-                        log("sent the before-the-prop polar to the app")
-                    except Exception as exc:
-                        log("before polar not sent: {}".format(exc))
+            if now >= self.next_up and not self.st.get("before_gone") and now >= self.drop_at:
+                self._drop_before()
 
     def _status(self, **kw):
         """What the last build did, for checking from afar: polars/<vessel>-status."""
@@ -246,7 +234,6 @@ class PolarSync:
                     self.on_built()
                 except Exception as exc:
                     log("after-build hook: {!r}".format(exc))
-            self._build_before(lf)
         except subprocess.TimeoutExpired:
             # Don't start straight over: wait for the next trip, the next day or the app.
             self.st["built"] = time.time()
@@ -255,24 +242,27 @@ class PolarSync:
             log("build took over an hour - stopped; trying again tomorrow or when asked")
             self._status(why=why, code="timeout", secs=round(time.time() - t0))
 
-    def _build_before(self, lf):
-        """The polar from before the learn-from day (the old propeller), once
-        per date: those days don't change."""
-        if not lf or (self.st.get("before_for") == lf and self.st.get("before_ver") == BUILD_VERSION and os.path.exists(self.json_b)):
-            return
-        from datetime import date, timedelta
-        until = (date.fromisoformat(lf) - timedelta(days=1)).isoformat()
-        cmd = [sys.executable, os.path.join(HERE, "polar_build.py"), "--log-dir", self.log_dir,
-               "--out", self.pol_b, "--json", self.json_b, "--percentile", str(PERCENTILE),
-               "--cfg", self.cfg_path, "--cache", self.cache, "--until", until]
+    def _drop_before(self):
+        """Once: take away the second polar earlier versions built from the days
+        before the learn-from day (polars/<vessel>-before), and its files here."""
         try:
-            with open(self.out + ".before", "w") as fh:
-                subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, timeout=3600, preexec_fn=lambda: os.nice(19))
-            self.st["before_for"], self.st["before_ver"] = lf, BUILD_VERSION
-            self._save()
-            log("built the polar from before {}".format(lf))
-        except subprocess.TimeoutExpired:
-            log("the before-{} polar took too long".format(lf))
+            req = urllib.request.Request("{}/polars/{}-before".format(FS, VESSEL_ID), method="DELETE", headers=fs_auth())
+            with urllib.request.urlopen(req, timeout=30) as r:
+                r.read()
+        except Exception as exc:
+            log("old before-polar not removed: {}".format(exc))
+            self.drop_at = time.time() + 3600
+            return
+        for n in ("polar_before.json", "polar_before.pol", "polar_build.log.before"):
+            try:
+                os.remove(os.path.join(self.folder, n))
+            except OSError:
+                pass
+        for k in ("before_for", "before_ver", "uploaded_b"):
+            self.st.pop(k, None)
+        self.st["before_gone"] = True
+        self._save()
+        log("removed the old before-polar")
 
     def _patch(self, path, data):
         body = json.dumps({"fields": {"data": {"stringValue": data},

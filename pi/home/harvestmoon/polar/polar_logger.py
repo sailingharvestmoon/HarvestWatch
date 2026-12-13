@@ -24,7 +24,7 @@ Three things to know before running it:
     the polar data, so a stretch marked Motoring on the app's polar timeline
     is put right in both.
   * The boat state can also be set from the Harvest Watch app, and goes to
-    Sailing / Anchored by itself when she moves off or stays put
+    Sailing / Anchored by itself when the boat moves off or stays put
     (boatstate.py); the newest change wins, buttons included.
 
 Usage:
@@ -792,7 +792,7 @@ def run_logger(stream, args):
             sync = PolarSync(log_dir)
             bst = BoatState(BOAT_STATE_FILES)
 
-            def started(why):                    # moved off still marked Anchored: she's under way
+            def started(why):                    # moved off still marked Anchored: under way
                 if why == "moved off" and bst.current()[0] == "anchored":
                     bst.set("sailing", "auto")
 

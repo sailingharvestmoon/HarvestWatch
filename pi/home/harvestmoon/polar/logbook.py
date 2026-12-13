@@ -6,14 +6,14 @@ Runs inside polar_logger.py (the one program that hears the Vesper all the
 time), so it needs no service of its own. Nothing here can stop the polar
 log: every call from the logger is wrapped, and errors are printed once.
 
-A TRIP starts when the boat leaves the spot she was resting at:
+A TRIP starts when the boat leaves the spot it was resting at:
   * the frame's state goes from Anchored to Sailing or Motoring, or
-  * she is more than START_M from that spot for START_N fixes in a row - so a
+  * it is more than START_M from that spot for START_N fixes in a row - so a
     trip is logged even when nobody presses the button.
 It ends when:
   * the state is set to Anchored, or
-  * she stays within STILL_M of one spot for STOP_S (anchored, moored or
-    alongside without a button pressed) - the trip then ends when she got
+  * it stays within STILL_M of one spot for STOP_S (anchored, moored or
+    alongside without a button pressed) - the trip then ends when it got
     there, and the swinging since adds nothing, or
   * the Vesper has been silent for GAP_S - it ends at the last fix.
 Trips shorter than MIN_NM (re-anchoring, a long swing) are dropped.
@@ -21,7 +21,7 @@ Trips shorter than MIN_NM (re-anchoring, a long swing) are dropped.
 Each trip keeps: start and end time and place, distance, time sailing and
 motoring, top speed (30-second average), average speed, top wind (1-minute
 average of true wind), strongest gust, average wind and the direction it
-came from, most heel, and the track: a point about every 20 s once she has
+came from, most heel, and the track: a point about every 20 s once the boat has
 moved 25 m, with speed, wind and sail/motor.
 
 THE GUST is the highest single reading of true wind, as NOAA defines a gust
@@ -87,7 +87,7 @@ FS = "https://firestore.googleapis.com/v1/projects/{}/databases/(default)/docume
 START_M = 300.0        # this far from the resting spot ...
 START_N = 20           # ... for this many fixes running starts a trip
 STILL_M = 150.0        # within this of one spot ...
-STOP_S = 30 * 60       # ... for this long ends it (when she arrived)
+STOP_S = 30 * 60       # ... for this long ends it (when the boat arrived)
 GAP_S = 2 * 3600       # Vesper silent this long ends it (at the last fix)
 MIN_NM = 0.5           # shorter trips are dropped
 STEP_M = 25.0          # breadcrumb step for distance, as the e-ink trip
@@ -240,9 +240,9 @@ class Logbook:
         self.on_trip_end = on_trip_end
         self.on_trip_start = on_trip_start
         self.trip = None
-        self.rest = None          # [lat, lon, t] where she was resting
-        self.rest_in = None       # last time she was within STILL_M of it
-        self.cand = None          # a new resting spot, if she settles somewhere else
+        self.rest = None          # [lat, lon, t] where the boat was resting
+        self.rest_in = None       # last time the boat was within STILL_M of it
+        self.cand = None          # a new resting spot, if the boat settles somewhere else
         self.away = 0
         self.prev_state = None
         self.seen_t = None        # last fix
@@ -371,7 +371,7 @@ class Logbook:
             t["still"], t["snap"] = [lat, lon, now], dict(s)
         elif now - t["still"][2] >= STOP_S:
             st = t["still"]
-            t["s"] = t["snap"]                # what she'd done when she got there
+            t["s"] = t["snap"]                # what it had done when it got there
             self._end(st[2], st[0], st[1], "stopped")
             return
         if now - self.last_cur_up >= UP_EVERY_S:
