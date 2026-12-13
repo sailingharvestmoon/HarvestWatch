@@ -242,6 +242,17 @@ input[type=range]::-moz-range-thumb { width:28px; height:28px; border-radius:50%
 .lb-head b { display:block; font-size:18px; }
 .lb-head small { color:var(--muted); font-size:13px; }
 .lb-map { height:260px; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:var(--surface2); }
+.lb-map.big { height:min(420px, 55vh); }
+.tp-mk { margin-top:10px; }
+.tp-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; }
+.tp-row:first-child { margin-top:0; }
+.tp-row > span:not(.tp-pt) { flex:1; min-width:130px; font-size:14px; }
+.tp-row > small { color:var(--muted); font-size:13px; }
+.tp-row .btn { padding:8px 12px; }
+.tp-pt { display:inline-flex; align-items:center; gap:2px; }
+.tp-pt b { padding:0 3px; text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.tp-row .tp-pt .btn, .tp-row .tp-x { padding:5px 9px; }
+.pd-map { height:220px; }
 .lb-key { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); padding:6px 4px 0; }
 .lb-key i { display:inline-block; width:14px; height:4px; border-radius:2px; margin-right:5px; vertical-align:middle; }
 .lb-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--line); border:1px solid var(--line); border-radius:14px; overflow:hidden; margin-top:12px; }
@@ -2595,8 +2606,8 @@ function paintInstruments() {
   $('roseMode').textContent = hdg === null ? 'North up — no heading, boat not shown' : (hT !== null ? 'True north up' : 'Magnetic north up');
   setTile('iTws', tws !== null ? tws.toFixed(1) : null, 'kn', twd !== null ? `from ${compass(twd)} ${twd}°` : '', 'iTwd');
   setTile('iAws', aws !== null ? aws.toFixed(1) : null, 'kn', awa !== null ? `${awa}° off bow` : '', 'iAwa');
-  // Peak gust over the trailing hour, tracked on the Pi by sensors.py
-  // (same median-filtered true wind the cabin frame shows).
+  // Peak gust over the trailing hour, tracked on the Pi by sensors.py: the
+  // highest single reading of true wind (NOAA's gust), as the cabin frame shows.
   const gk = n('gustKn'), gd = n('gustDirDeg'), ga = n('gustAt');
   let gsub = gk === null ? 'waiting for the Pi to publish gusts' : '';
   if (gk !== null && ga) {
@@ -6054,7 +6065,7 @@ function lbCsv() {
 
 // ── one voyage ──
 async function openTrip(id, from) {
-  LB.tr = null; LB.trId = id;
+  LB.tr = null; LB.trId = id; LB.from = from; LB.mk = null;
   $('tpBack').textContent = from === 'log' ? 'Logbook' : from === 'pol' ? 'Polar data' : 'Boat';
   $('tripPage').style.zIndex = from === 'pol' ? 802 : '';          // over the polar page it was opened from
   const e = lbEntries().find(x => x.id === id);
@@ -6070,7 +6081,12 @@ async function openTrip(id, from) {
   paintTrip();
 }
 function closeTrip() {
-  $('tripPage').classList.remove('open'); LB.trId = null; if (LB.map) { LB.map.remove(); LB.map = null; }
+  if (PD.dirty && LB.from !== 'pol' && $('tripPage').classList.contains('open')) {      // marks made on this trip's map
+    if (!confirm('Leave without saving your sailing and motoring changes?')) return;
+    pdCfg();                                       // forget them
+  }
+  $('tripPage').classList.remove('open'); LB.trId = null; LB.mk = null; if (LB.map) { LB.map.remove(); LB.map = null; }
+  if (LB.from === 'pol' && $('polPage').classList.contains('open')) paintPolData();   // marks made here show there
   setTimeout(() => { if (!$('tripPage').classList.contains('open')) $('tripPage').style.zIndex = ''; }, 300);
 }
 const LB_WHY = { stopped: 'It ended when she had stayed in one spot for half an hour.', anchored: 'It ended when Anchored was pressed on the cabin display.',
@@ -6104,20 +6120,24 @@ function paintTrip() {
   const ud = [];
   for (let d = Math.floor(t.t0 / 86400); d <= Math.floor((t.t1 || t.t0) / 86400) && ud.length < 8; d++) ud.push(new Date(d * 86400000).toISOString().slice(0, 10));
   const fixed = t.sail_s0 != null;
+  LB.ud = ud;
   const pdLink = t.open ? '' : `<div class="lb-pd"><small>${fixed
       ? `Sailing and motoring as the polar data has them: the motoring it found and the stretches you marked. The switch had ${lbDur(t.sail_s0)} sailing, ${lbDur(t.motor_s0 || 0)} motoring.`
-      : 'Sailing and motoring as the switch had them. Mark a stretch on the polar timeline and the logbook follows.'}</small>`
+      : 'Sailing and motoring as the switch had them. Mark a stretch on the map above, or on the polar timeline, and the polar data and the logbook both follow.'}</small>`
     + (ud.length === 1 ? `<button class="btn block" onclick="lbPolDay('${ud[0]}')">Sailing or motoring, minute by minute ›</button>`
        : `<b style="font-size:13px;margin-right:2px">Minute by minute:</b>${ud.map(d => `<button class="btn" onclick="lbPolDay('${d}')">${pdDay(d)} ›</button>`).join('')}`) + '</div>';
   el.innerHTML = `<div class="lb-head"><b>${esc(e.name)}</b><small>${e.title ? esc(e.route) + '<br>' : ''}${lbDay(t.t0)}, ${lbTime(t.t0)} – ${t.open ? 'under way' : (lbDay(t.t1) !== lbDay(t.t0) ? lbDay(t.t1) + ', ' : '') + lbTime(t.t1)}${t.max_heel ? ` · heeled to ${t.max_heel}°` : ''}</small></div>
-    <div class="lb-map" id="tpMap"></div>
+    <div class="lb-map${LB.mk ? ' big' : ''}" id="tpMap"></div>
     <div class="lb-key"><span><i style="background:#2f7de1"></i>Sailing</span><span><i style="background:#f2a43a"></i>Motoring</span><span><i style="background:#8a94a0"></i>Not set</span></div>
+    <div id="tpMk"></div>
     <div class="lb-stats">${cells.map(c => `<div><small>${c[0]}</small><b>${c[1]}</b></div>`).join('')}</div>
     ${pdLink}
     <div class="section-title">Speed and wind</div>
     <div class="card pad">${lbGraph(tr)}</div>
     <div class="section-title">Details</div>${lbDetails(e)}
-    <p class="note" style="margin:8px 4px 0;">Top speed is the best 30-second average over the ground, top wind the best 1-minute average of true wind, gust the best 5 seconds. Night is the time under way with the sun below the horizon. ${esc(LB_WHY[t.why] || '')}${thinned ? ` The track here is thinned to ${tr.length} of ${t.pts} points; the full one stays on the Pi (~/logbook).` : ''}</p>`;
+    <p class="note" style="margin:8px 4px 0;">Top speed is the best 30-second average over the ground, top wind the best 1-minute average of true wind, gust the highest single reading of true wind (the maximum instantaneous wind speed, as NOAA defines a gust; a lone spike from a sensor glitch doesn’t count). Night is the time under way with the sun below the horizon. ${esc(LB_WHY[t.why] || '')}${thinned ? ` The track here is thinned to ${tr.length} of ${t.pts} points; the full one stays on the Pi (~/logbook).` : ''}</p>`;
+  if (LB.mk) LB.mk.a = LB.mk.b = -1;            // a fresh track: pick again
+  lbMkPaint();
   setTimeout(() => lbMap(t), 30);
 }
 // A voyage from SailTies or added by hand: SailTies' own figures, no track.
@@ -6138,31 +6158,180 @@ function paintVoyage(e) {
 function lbMap(t) {
   const box = $('tpMap'); if (!box || typeof L === 'undefined') return;
   if (LB.map) { LB.map.remove(); LB.map = null; }
-  const m = L.map(box, { zoomControl: false, attributionControl: false });
+  const m = L.map(box, { zoomControl: false, attributionControl: false, doubleClickZoom: !LB.mk });
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'base-tiles' }).addTo(m);
   L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom: 18, opacity: .9 }).addTo(m);
-  const tr = (t.track || []).filter(p => p[1] != null && p[2] != null);
-  const col = k => k === 1 ? '#f2a43a' : k === 0 ? '#2f7de1' : '#8a94a0';
-  let run = [], k = null;
-  const flush = () => { if (run.length > 1) L.polyline(run, { color: col(k), weight: 4, opacity: .95 }).addTo(m); };
-  for (const p of tr) {                       // each step takes the colour of the point it reaches
-    const pk = p[6] ?? 2;
-    if (pk !== k) { flush(); run = run.length ? [run[run.length - 1]] : []; k = pk; }
-    run.push([p[1], p[2]]);
-  }
-  flush();
   const dot = (p, c) => L.circleMarker(p, { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 }).addTo(m);
+  const tr = lbPts(t);
+  LB.map = m; LB.rt = null;
   if (tr.length) {
-    const e = tr[tr.length - 1];
-    dot([tr[0][1], tr[0][2]], '#2c8a5c'); dot([e[1], e[2]], t.open ? '#1f6f9a' : '#c6372c');
+    LB.rt = L.layerGroup().addTo(m);
+    lbRoute();
     m.fitBounds(L.latLngBounds(tr.map(p => [p[1], p[2]])).pad(.12), { maxZoom: 15 });
+    m.on('click', e => { if (LB.mk) lbPick(e.containerPoint); });
+    if (LB.mk || PD.dirty) lbMkLoad().then(() => { if (LB.map === m) { lbRoute(); lbMkPaint(); } });
   } else if (t.a && t.b && (t.b[0] !== t.a[0] || t.b[1] !== t.a[1])) {      // start and finish only
     L.polyline([t.a, t.b], { color: '#2f7de1', weight: 3, opacity: .9, dashArray: '5 7' }).addTo(m);
     dot(t.a, '#2c8a5c'); dot(t.b, '#c6372c');
     m.fitBounds(L.latLngBounds([t.a, t.b]).pad(.3), { maxZoom: 13 });
   } else if (t.a) { dot(t.a, '#2c8a5c'); m.setView(t.a, 12); }
-  LB.map = m;
   setTimeout(() => { if (LB.map === m) m.invalidateSize(); }, 300);
+}
+const lbPts = t => t._pts || (t._pts = (t.track || []).filter(p => p[1] != null && p[2] != null));
+// A track point's sailing (0) or motoring (1) as the polar data has it, with this phone's marks
+// (unsaved ones too); 2: the state wasn't set, which the logbook leaves alone.
+function lbKind(p) {
+  const k0 = p[6] ?? 2;
+  if (k0 === 2) return 2;
+  const key = pdKey(p[0] * 1000), D = PD.dv[key.slice(0, 10)], i = D && PD.ex ? pdAt(D, p[0]) : -1;
+  if (i >= 0) { const d = pdCalls(D, i)[0]; return 'may'.includes(d) ? 1 : 'skz'.includes(d) ? 0 : k0; }
+  return pdIn(key, PD.motor) ? 1 : pdIn(key, PD.keeps) ? 0 : k0;   // a minute the polar data hasn't got yet
+}
+function lbRoute() {
+  const m = LB.map, t = LB.tr, g = LB.rt; if (!m || !t || !g) return;
+  g.clearLayers();
+  const tr = lbPts(t), mk = LB.mk, kind = mk || PD.dirty ? lbKind : p => p[6] ?? 2;
+  const col = k => k === 1 ? '#f2a43a' : k === 0 ? '#2f7de1' : '#8a94a0';
+  if (mk && mk.a >= 0 && mk.b >= 0) {
+    const i = Math.min(mk.a, mk.b), j = Math.max(mk.a, mk.b);
+    L.polyline(tr.slice(i, j + 1).map(p => [p[1], p[2]]), { color: '#ffb300', weight: 16, opacity: .5, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g);
+  }
+  let run = [], k = null;
+  const flush = () => { if (run.length > 1) L.polyline(run, { color: col(k), weight: 4, opacity: .95, interactive: false }).addTo(g); };
+  for (const p of tr) {                       // each step takes the colour of the point it reaches
+    const pk = kind(p);
+    if (pk !== k) { flush(); run = run.length ? [run[run.length - 1]] : []; k = pk; }
+    run.push([p[1], p[2]]);
+  }
+  flush();
+  const dot = (p, c) => L.circleMarker([p[1], p[2]], { radius: 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(g);
+  dot(tr[0], '#2c8a5c'); dot(tr[tr.length - 1], t.open ? '#1f6f9a' : '#c6372c');
+  if (mk) for (const i of [mk.a, mk.b]) if (i >= 0 && tr[i])
+    L.circleMarker([tr[i][1], tr[i][2]], { radius: 9, color: '#1d2430', weight: 3, fillColor: '#ffb300', fillOpacity: 1, interactive: false }).addTo(g);
+}
+// The polar data's day files (UTC days), kept until the next rebuild: PD.dd promises, PD.dv the files.
+function pdDayFile(day) {
+  if (!(day in PD.dd)) PD.dd[day] = fetch(`${FSB}/polars/${VESSEL}-day-${day}`, { cache: 'no-store' })
+    .then(async r => r.ok ? JSON.parse(str(((await r.json()).fields || {}).data) || 'null') : null)
+    .then(D => { PD.dv[day] = D; return D; }, () => { delete PD.dd[day]; return null; });
+  return PD.dd[day];
+}
+function pdAt(D, t) {                          // the index of the minute holding time t (s), or -1
+  if (!D.ix) D.ix = new Map(D.t.map((m, i) => [m, i]));
+  const i = D.ix.get(Math.floor((t - D.start) / 60));
+  return i == null ? -1 : i;
+}
+// What marking needs: the app's choices, and the day files under this trip.
+async function lbMkLoad() {
+  const fresh = !PD.ex || (!PD.dirty && Date.now() - PD.cfgAt > 60000);   // never over unsaved changes
+  await Promise.all([fresh ? pdCfg() : null, ...(LB.ud || []).map(pdDayFile)]);
+}
+// The point of the route nearest a tap (screen pixels; null if none within reach).
+function lbNear(m, runs, cp, reach) {
+  let best = null, bd = reach * reach;
+  for (const run of runs) {
+    const q = run.map(p => m.latLngToContainerPoint([p[1], p[2]]));
+    for (let i = 0; i < q.length; i++) {
+      const a = q[i], b = q[i + 1] || a, dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+      const u = L2 ? Math.max(0, Math.min(1, ((cp.x - a.x) * dx + (cp.y - a.y) * dy) / L2)) : 0;
+      const ex = a.x + u * dx - cp.x, ey = a.y + u * dy - cp.y, d = ex * ex + ey * ey;
+      if (d < bd) { bd = d; best = run[u > .5 && run[i + 1] ? i + 1 : i]; }
+    }
+  }
+  return best;
+}
+function lbPick(cp) {
+  const tr = lbPts(LB.tr), p = lbNear(LB.map, [tr], cp, 36), mk = LB.mk;
+  if (!p) { toast('Tap on the route'); return; }
+  const i = tr.indexOf(p);
+  if (mk.a < 0 || mk.b >= 0) { mk.a = i; mk.b = -1; }
+  else if (i === mk.a) mk.a = -1;
+  else mk.b = i;
+  lbRoute(); lbMkPaint();
+}
+function lbNudge(w, dir) {
+  const mk = LB.mk, n = lbPts(LB.tr).length;
+  mk[w] = Math.max(0, Math.min(n - 1, mk[w] + dir));
+  if (mk.a === mk.b) mk.b = -1;
+  lbRoute(); lbMkPaint();
+}
+async function lbMkStart() {
+  LB.mk = { a: -1, b: -1 };
+  $('tpMap').classList.add('big');
+  if (LB.map) { LB.map.doubleClickZoom.disable(); setTimeout(() => LB.map && LB.map.invalidateSize(), 50); }
+  lbMkPaint(); $('tpMap').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  await lbMkLoad();
+  if (LB.mk) { lbRoute(); lbMkPaint(); }
+}
+function lbMkDone() {
+  LB.mk = null; $('tpMap').classList.remove('big');
+  if (LB.map) { LB.map.doubleClickZoom.enable(); setTimeout(() => LB.map && LB.map.invalidateSize(), 50); }
+  lbRoute(); lbMkPaint();
+}
+// After any change to the marks: this trip's map and panel, and the polar day behind it.
+function pdChanged() {
+  if (LB.map && $('tripPage').classList.contains('open')) { lbRoute(); lbMkPaint(); }
+  if (PD.day && PD.D && $('polPage').classList.contains('open')) paintPdDay();
+}
+function lbMkMark(kind, how) {
+  const t = LB.tr, tr = lbPts(t), mk = LB.mk, key = s => pdKey(s * 1000);
+  let a, b;
+  if (how === 'end') { a = key(tr[mk.a][0]); b = key(t.t1); }
+  else if (how === 'start') { a = key(t.t0); b = key(tr[mk.a][0] - 60); }
+  else { const i = Math.min(mk.a, mk.b), j = Math.max(mk.a, mk.b); a = key(tr[i][0]); b = key(tr[j][0]); }
+  if (b < a) return;
+  pdApply(kind, a, b);
+  mk.a = mk.b = -1; PD.dirty = true; pdChanged();
+}
+function lbMkUndo(kind, a, b) {
+  const keep = c => !(c[0] === a && c[1] === b);
+  if (kind === 'sail') PD.keeps = PD.keeps.filter(keep); else PD.motor = PD.motor.filter(keep);
+  PD.dirty = true; pdChanged();
+}
+async function lbMkSave() { await savePolData(); lbMkPaint(); }
+async function lbMkForget() { await pdCfg(); pdChanged(); }
+// Sailing and motoring once saved: the trip's figures, moved by the stretches that change.
+function lbMkSplit(t) {
+  const tr = lbPts(t); let dm = 0;
+  for (let i = 1; i < tr.length; i++) {
+    const dt = Math.min(600, Math.max(0, tr[i][0] - tr[i - 1][0])), o = tr[i][6] ?? 2, n = lbKind(tr[i]);
+    if (o === 0 && n === 1) dm += dt; else if (o === 1 && n === 0) dm -= dt;
+  }
+  const tot = (t.sail_s || 0) + (t.motor_s || 0), m = Math.min(tot, Math.max(0, (t.motor_s || 0) + dm));
+  return [tot - m, m, dm];
+}
+function lbMkPaint() {
+  const el = $('tpMk'), t = LB.tr; if (!el) return;
+  if (!t || t.src !== 'auto' || t.open || lbPts(t).length < 2) { el.innerHTML = ''; return; }
+  const mk = LB.mk;
+  const save = PD.dirty ? (() => { const [sv, mv, dm] = lbMkSplit(t);
+      return `<p class="note" style="margin:10px 0 8px"><b>Not saved yet.</b> ${dm ? `Once saved: about ${lbDur(sv)} sailing, ${lbDur(mv)} motoring on this trip.` : ''}</p>`
+        + `<div class="btn-row"><button class="btn" onclick="lbMkForget()">Forget changes</button><button class="btn primary" onclick="lbMkSave()">Save</button></div>`; })() : '';
+  if (!mk) {
+    el.innerHTML = `<div class="tp-mk"><button class="btn block" onclick="lbMkStart()">✎ Mark sailing or motoring on the map</button>${save}</div>`;
+    return;
+  }
+  const tr = lbPts(t), tm = i => lbTime(tr[i][0]), kn = i => tr[i][3] != null ? ` · ${(+tr[i][3]).toFixed(1)} kn` : '';
+  const what = i => ['sailing', 'motoring', 'not set'][lbKind(tr[i])];
+  const end = (w, i) => `<span class="tp-pt"><button class="btn" onclick="lbNudge('${w}',-1)" aria-label="Earlier">‹</button><b>${tm(i)}</b><button class="btn" onclick="lbNudge('${w}',1)" aria-label="Later">›</button></span>`;
+  let body;
+  if (mk.a < 0) body = `<p class="note" style="margin:0"><b>Tap the route</b> where she started or stopped motoring. Zoom in to pick closer; ‹ › then move the point along the track.</p>`;
+  else if (mk.b < 0) body = `<div class="tp-row">${end('a', mk.a)}<small>${what(mk.a)}${kn(mk.a)}</small><button class="btn tp-x" onclick="LB.mk.a=-1;lbRoute();lbMkPaint()" aria-label="Clear">✕</button></div>`
+      + `<div class="tp-row"><span>From here to the end</span><button class="btn" onclick="lbMkMark('motor','end')">Motoring</button><button class="btn" onclick="lbMkMark('sail','end')">Sailing</button></div>`
+      + (mk.a > 0 ? `<div class="tp-row"><span>From the start to here</span><button class="btn" onclick="lbMkMark('motor','start')">Motoring</button><button class="btn" onclick="lbMkMark('sail','start')">Sailing</button></div>` : '')
+      + `<p class="note" style="margin:6px 0 0">Or tap a second point for the stretch in between.</p>`;
+  else {
+    const [i, j, wi, wj] = mk.a < mk.b ? [mk.a, mk.b, 'a', 'b'] : [mk.b, mk.a, 'b', 'a'];
+    body = `<div class="tp-row">${end(wi, i)}<small>to</small>${end(wj, j)}</div>`
+      + `<div class="tp-row"><span>This stretch was</span><button class="btn" onclick="lbMkMark('motor')">Motoring</button><button class="btn" onclick="lbMkMark('sail')">Sailing</button></div>`
+      + `<p class="note" style="margin:6px 0 0">Tap the route again to start over. <button type="button" class="pd-lnk" onclick="LB.mk.a=LB.mk.b=-1;lbRoute();lbMkPaint()">Clear</button></p>`;
+  }
+  const k0 = pdKey(t.t0 * 1000), k1 = pdKey(t.t1 * 1000), loc = key => lbTime(pdMs(key) / 1000);
+  const mine = PD.ex ? [...PD.motor.map(c => ['motor', c]), ...PD.keeps.map(c => ['sail', c])].filter(([, c]) => c[0] <= k1 && c[1] >= k0).sort((x, y) => x[1][0] < y[1][0] ? -1 : 1) : [];
+  const list = mine.length ? `<div class="section-title" style="margin-top:12px">Your marks on this trip</div><div class="list">${mine.map(([kind, c]) =>
+      `<div class="row"><div class="txt"><b>${kind === 'motor' ? 'Motoring' : 'Sailing'} ${loc(c[0])} – ${loc(c[1])}</b>${c[0] < k0 || c[1] > k1 ? '<small>runs past this trip</small>' : ''}</div><button class="btn" onclick="lbMkUndo('${kind}','${c[0]}','${c[1]}')">Undo</button></div>`).join('')}</div>` : '';
+  el.innerHTML = `<div class="tp-mk card pad">${body}${list}${save || `<button class="btn block" style="margin-top:10px" onclick="lbMkDone()">Done</button>`}`
+    + `<p class="note" style="margin:8px 0 0">Marks go into the polar data, so the polar and the logbook agree. They count once saved; the polar rebuilds within about 5 minutes and the logbook follows.</p></div>`;
 }
 function lbGraph(tr) {
   const P = tr.filter(p => p[0]);
@@ -6349,7 +6518,7 @@ function paintPolar() {
 // the timeline to mark a stretch. The choices go to polars/<vessel>-cfg
 // (motor: marked Motoring, keeps: marked Sailing, cuts, exclude); the Pi
 // reads that every 5 minutes and rebuilds.
-const PD = { ex: null, cuts: [], keeps: [], motor: [], sel: -1, day: null, D: null, a: -1, b: -1, cfgAt: 0, dirty: false, from: null };
+const PD = { ex: null, cuts: [], keeps: [], motor: [], sel: -1, day: null, D: null, a: -1, b: -1, cfgAt: 0, dirty: false, from: null, dd: {}, dv: {}, mp: null };
 // sailing or motoring (the top band, and the logbook); k: sailing marked by you, z: sailing with the log reading zero
 const PD_DCOL = { s: '#2c8a5c', k: '#2c8a5c', z: '#2c8a5c', m: '#e08a2c', a: '#f2b44a', y: '#b4501a', r: '#cfd6dc' };
 const PD_DNAME = { s: 'sailing', m: 'motoring: the switch', a: 'motoring found in the data', y: 'motoring: marked by you', r: 'not moving' };
@@ -6369,21 +6538,25 @@ async function pdCfg() {
 async function openPolData() {
   $('polPage').classList.add('open');
   PD.day = null; PD.sel = -1; PD.from = null; paintPolData();
-  await Promise.all([lpolLoad(true), pdCfg()]); paintPolData();
+  await Promise.all([lpolLoad(true), PD.dirty ? null : pdCfg()]); paintPolData();
 }
 // From a logbook trip: straight to one day's timeline; back goes back to the trip.
 async function lbPolDay(day) {
   if ($('polPage').classList.contains('open')) { closeTrip(); pdOpenDay(day); return; }   // the trip was opened from here
   PD.from = 'trip'; PD.day = day; PD.D = null; PD.a = PD.b = -1;
   $('polPage').classList.add('open'); paintPolData();
-  await Promise.all([lpolLoad(true), pdCfg()]);
+  await Promise.all([lpolLoad(true), PD.dirty ? null : pdCfg()]);     // keep marks made on the trip's map
   if (PD.day === day) pdOpenDay(day);
 }
 function closePolData() {
   if (PD.day && PD.from !== 'trip') { PD.day = null; PD.D = null; paintPolData(); $('pdBody').scrollTop = 0; return; }
-  if (PD.dirty && !confirm('Leave without saving your changes to the polar data?')) return;
-  if (PD.dirty) pdCfg();                         // forget them
+  const toTrip = PD.from === 'trip' && $('tripPage').classList.contains('open');
+  if (!toTrip) {                                  // back to the trip, the changes stay to be saved there
+    if (PD.dirty && !confirm('Leave without saving your changes to the polar data?')) return;
+    if (PD.dirty) pdCfg();                       // forget them
+  }
   $('polPage').classList.remove('open'); PD.from = null; paintPolar();
+  if (toTrip) pdChanged();
 }
 const pdDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const pdH = h => h >= 1 ? `${Math.round(h * 10) / 10} h` : `${Math.round(h * 60)} min`;
@@ -6449,6 +6622,7 @@ async function pdOpenDay(day) {
     const r = await fetch(`${FSB}/polars/${VESSEL}-day-${day}`, { cache: 'no-store' });
     PD.D = r.ok ? JSON.parse(str(((await r.json()).fields || {}).data) || 'null') : false;
   } catch (e) { PD.D = false; }
+  if (PD.D) { PD.dv[day] = PD.D; PD.dd[day] = Promise.resolve(PD.D); }
   if (PD.day === day) paintPolData();
 }
 const pdKey = ms => new Date(ms).toISOString().slice(0, 16);
@@ -6525,6 +6699,8 @@ function paintPdDay() {
     + band(dr, PD_DCOL, o3, H3) + band(dr.map(d => 'yk'.includes(d) ? 'Y' : ''), { Y: 'var(--ink)' }, o3 + H3, 2) + band(flags, PD_COL, o4, H4);
   const sa = Math.min(PD.a, PD.b), sb = Math.max(PD.a, PD.b), hasSel = PD.a >= 0 && sb > sa;
   if (hasSel) g += `<rect x="${X(sa)}" y="4" width="${X(sb) - X(sa)}" height="${o4 + H4 - 2}" fill="var(--amber)" fill-opacity=".18" stroke="var(--amber)"/>`;
+  const one = PD.a >= 0 && PD.a === PD.b;            // one point picked on the map
+  if (one) g += `<line x1="${X(PD.a)}" x2="${X(PD.a)}" y1="4" y2="${o4 + H4}" stroke="var(--amber)" stroke-width="2"/>`;
   const cnt = (arr, set) => arr.filter(x => set.includes(x)).length;
   const pm = m => m >= 60 ? `${(m / 60).toFixed(1)} h` : `${m} min`;
   const motWhy = [cnt(dr, 'm') && `${pm(cnt(dr, 'm'))} by the switch`, cnt(dr, 'a') && `${pm(cnt(dr, 'a'))} found in the data`, cnt(dr, 'y') && `${pm(cnt(dr, 'y'))} marked by you`].filter(Boolean);
@@ -6535,13 +6711,15 @@ function paintPdDay() {
   const split = e => { const s0 = e.sum && e.sum.sail_s, m0 = e.sum && e.sum.motor_s; return s0 == null ? '' : ` · ${lbDur(s0)} sailing, ${lbDur(m0 || 0)} motoring`; };
   el.innerHTML = `<div class="card pad"><b>${pdDay(day)}</b><p class="note" style="margin:4px 0 0"><b>${pm(cnt(dr, 'skz'))} sailing · ${pm(cnt(dr, 'may'))} motoring</b>${motWhy.length ? ` (${motWhy.join(', ')})` : ''}</p>`
     + `<p class="note" style="margin:2px 0 0">In the polar: ${PD.ex.has(day) ? 'none of it, the day is switched off' : pol.join(' · ')}.</p></div>`
+    + (trips.length ? `<div class="card pad" style="margin-top:10px"><div id="pdMapSlot"></div><p class="note" style="margin:8px 0 0">${one ? `<b>${hm(PD.a)}</b> picked: tap a second point on the route for the stretch between.`
+        : hasSel ? 'The stretch picked is shaded on the route and on the timeline.' : 'Where she was, coloured as the timeline’s top band. Tap the route at two points to pick the stretch between them.'}</p></div>` : '')
     + `<div class="card pad" style="margin-top:10px"><svg class="lb-graph pd-tl" id="pdTl" viewBox="0 0 ${W} ${Ht}" width="100%" style="touch-action:pan-y">${g}</svg>`
     + `<div class="lb-key"><span><i style="background:var(--accent)"></i>Speed through water</span><span><i style="background:var(--faint)"></i>over ground</span><span><i style="background:var(--teal);opacity:.4;height:8px"></i>True wind (right)</span><span>· true wind angle, dashed at 38°</span>${trips.length ? '<span><i style="background:var(--accent);opacity:.5"></i>a trip in the logbook</span>' : ''}</div>`
     + `<div class="lb-key"><b class="pd-kh">Sailing or motoring <small>(the logbook counts it too)</small></b>${[...'smayr'].filter(f => f !== 'r' || dr.includes('r')).map(f => `<span><i style="background:${PD_DCOL[f]};height:8px"></i>${PD_DNAME[f]}</span>`).join('')}<span><i style="background:var(--ink);height:2px"></i>marked by you</span></div>`
     + `<div class="lb-key"><b class="pd-kh">In the polar</b>${[...'usczx'].filter(f => 'us'.includes(f) || flags.includes(f)).map(f => `<span><i style="background:${PD_COL[f]};height:7px"></i>${PD_NAME[f]}</span>`).join('')}<span><i style="background:var(--surface2);height:7px;outline:1px solid var(--line)"></i>left out</span></div>`
     + (hasSel ? `<div class="pd-sel"><b>${hm(sa)} – ${hm(sb)}</b><button class="btn" onclick="pdMark('motor')">Motoring</button><button class="btn" onclick="pdMark('sail')">Sailing</button><button class="btn" onclick="pdMark('cut')">Cut out</button><button class="btn" onclick="PD.a=PD.b=-1;paintPdDay()" aria-label="Clear the selection">✕</button></div>`
        + `<p class="note" style="margin:6px 0 0">Motoring or Sailing puts it right in the polar and the logbook. Cut out leaves it out of the polar only (bad data, a dinghy in tow); sailing and motoring stay as they are.</p>`
-       : `<p class="note" style="margin:8px 0 0">Drag across the timeline to pick a stretch, then mark it Motoring or Sailing: the polar and the logbook both follow. <button type="button" class="pd-lnk" onclick="pdSel(0, ${D.t[n - 1]})">Pick the whole day</button></p>`)
+       : `<p class="note" style="margin:8px 0 0">Drag across the timeline${trips.length ? ' (or tap the route on the map)' : ''} to pick a stretch, then mark it Motoring or Sailing: the polar and the logbook both follow. <button type="button" class="pd-lnk" onclick="pdSel(0, ${D.t[n - 1]})">Pick the whole day</button></p>`)
     + `</div>`
     + (trips.length ? `<div class="section-title">In the logbook</div><div class="list">${trips.map(e => `<div class="row"><div class="txt"><b>${esc(e.name)}</b><small style="white-space:normal">${lbTime(e.t0)} – ${e.open ? 'under way' : lbTime(e.t1)} · ${lbNm(e.nm)} nm${split(e)}</small></div>`
         + `<button class="btn" onclick="pdSel(${tw(e).map(v => Math.round(v)).join(',')})">Pick</button><button class="btn" onclick="pdToTrip('${e.id}')">Open ›</button></div>`).join('')}</div>` : '')
@@ -6550,6 +6728,68 @@ function paintPdDay() {
     + `<p class="note" style="margin:8px 4px 0">The Pi calls a minute motoring when she points higher than she can sail (true wind angle under 38°) or goes faster than she can sail in that wind; three minutes or more. Changes count once saved and rebuilt; the logbook's trips follow a minute after the polar.${PD.ex.has(day) ? ' This day is switched off, so none of it goes into the polar, but its sailing and motoring still count in the logbook.' : ''}</p>`;
   $('pdSave').textContent = PD.dirty ? 'Save and rebuild' : 'Rebuild now';
   pdDrag($('pdTl'), X, span, l, W - r);
+  if (trips.length) pdMap(trips, dr, span, sa, sb, hasSel);
+}
+// The day's route on a map, coloured by the timeline's top band. The map is kept from one
+// paint to the next (moved into the new slot), so it keeps its zoom while you pick.
+function pdMap(trips, dr, span, sa, sb, hasSel) {
+  const slot = $('pdMapSlot'), D = PD.D; if (!slot || typeof L === 'undefined') return;
+  const want = trips.filter(e => !(e.id in LB.tracks));
+  if (want.length) {
+    want.forEach(e => { LB.tracks[e.id] = null; });
+    Promise.all(want.map(e => lbFetch(`logtrack/${VESSEL}-${e.id}`).then(t => { LB.tracks[e.id] = (t && t.track) || []; })))
+      .then(() => { if (PD.D === D && $('pdMapSlot')) paintPdDay(); });
+  }
+  let mp = PD.mp;
+  if (!mp || mp.day !== PD.day) {
+    if (mp) mp.m.remove();
+    const el = document.createElement('div'); el.className = 'lb-map pd-map'; slot.appendChild(el);
+    const m = L.map(el, { zoomControl: false, attributionControl: false, doubleClickZoom: false });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'base-tiles' }).addTo(m);
+    L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom: 18, opacity: .9 }).addTo(m);
+    mp = PD.mp = { day: PD.day, el, m, g: L.layerGroup().addTo(m), fit: false, runs: [] };
+    m.setView([25.3, -76.5], 9);
+    m.on('click', e => pdMapPick(e.containerPoint));
+  } else { slot.appendChild(mp.el); setTimeout(() => mp.m.invalidateSize(), 0); }
+  // each trip's points this day, with the minute of the day each falls in
+  const T1 = D.start + span * 60;
+  mp.runs = trips.map(e => (LB.tracks[e.id] || []).filter(p => p[1] != null && p[2] != null && p[0] >= D.start && p[0] < T1)
+    .map(p => { const i = pdAt(D, p[0]); return [p[0], p[1], p[2], Math.floor((p[0] - D.start) / 60), i]; })).filter(r => r.length > 1);
+  const g = mp.g; g.clearLayers();
+  for (const run of mp.runs) {
+    if (hasSel) {
+      let seg = [];
+      const out = () => { if (seg.length > 1) L.polyline(seg, { color: '#ffb300', weight: 16, opacity: .5, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(g); seg = []; };
+      for (const p of run) { if (p[3] >= sa && p[3] <= sb) seg.push([p[1], p[2]]); else out(); }
+      out();
+    }
+    let pts = [], k = null;
+    const flush = () => { if (pts.length > 1) L.polyline(pts, { color: PD_DCOL[k] || '#8a94a0', weight: 4, opacity: .95, interactive: false }).addTo(g); };
+    for (const p of run) {
+      const pk = p[4] >= 0 ? dr[p[4]] : '';
+      if (pk !== k) { flush(); pts = pts.length ? [pts[pts.length - 1]] : []; k = pk; }
+      pts.push([p[1], p[2]]);
+    }
+    flush();
+  }
+  if (PD.a >= 0 && PD.a === PD.b) {                  // the point picked
+    let best = null;
+    for (const run of mp.runs) for (const p of run) if (!best || Math.abs(p[3] - PD.a) < Math.abs(best[3] - PD.a)) best = p;
+    if (best) L.circleMarker([best[1], best[2]], { radius: 9, color: '#1d2430', weight: 3, fillColor: '#ffb300', fillOpacity: 1, interactive: false }).addTo(g);
+  }
+  if (!mp.fit && mp.runs.length) {
+    mp.fit = true;
+    setTimeout(() => { mp.m.invalidateSize(); mp.m.fitBounds(L.latLngBounds(mp.runs.flat().map(p => [p[1], p[2]])).pad(.12), { maxZoom: 15 }); }, 0);
+  }
+}
+function pdMapPick(cp) {
+  const mp = PD.mp; if (!mp) return;
+  const p = lbNear(mp.m, mp.runs, cp, 36);
+  if (!p) { toast('Tap on the route'); return; }
+  const m = p[3];
+  if (PD.a >= 0 && PD.a === PD.b) { if (m === PD.a) PD.a = PD.b = -1; else PD.b = m; }   // the second point
+  else PD.a = PD.b = m;
+  paintPdDay();
 }
 function pdSel(a, b) { PD.a = Math.max(0, a); PD.b = Math.max(PD.a + 2, b); paintPdDay(); }
 function pdToTrip(id) {
@@ -6579,7 +6819,7 @@ function pdApply(kind, a, b) {
 function pdMark(kind) {
   const D = PD.D, a = Math.min(PD.a, PD.b), b = Math.max(PD.a, PD.b);
   pdApply(kind, pdKey((D.start + a * 60) * 1000), pdKey((D.start + b * 60) * 1000));
-  PD.a = PD.b = -1; PD.dirty = true; paintPdDay();
+  PD.a = PD.b = -1; PD.dirty = true; pdChanged();
 }
 function pdCutToMotor(a, b) {
   PD.cuts = PD.cuts.filter(c => !(c[0] === a && c[1] === b)); pdApply('motor', a, b);
@@ -6601,6 +6841,7 @@ async function savePolData() {
     await lpolLoad(true);
     if ((LPOL.d && LPOL.d.at !== was) || ++n > 15) {
       clearInterval(PD.t);
+      PD.dd = {}; PD.dv = {};
       if ($('polPage').classList.contains('open')) { if (PD.day) await pdOpenDay(PD.day); else paintPolData(); }
       paintPolar();
       setTimeout(lbFollow, 45000);            // the Pi sends the logbook a little after the polar

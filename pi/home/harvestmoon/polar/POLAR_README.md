@@ -117,7 +117,11 @@ last automatic build printed.
 
 The same program keeps the logbook (`logbook.py`): every trip's start and end,
 distance, sailing and motoring time, top speed, top wind and gust, and the
-track, in `~/logbook` and in the app (Boat tab, Logbook). A trip starts when
+track, in `~/logbook` and in the app (Boat tab, Logbook). The gust is the
+highest single reading of true wind (NOAA's maximum instantaneous wind speed,
+every reading in a second counted, a lone spike over 12 kn above the seconds
+either side left out as a glitch); trips from before this had the best
+5-second average and are worked out again from these logs once. A trip starts when
 you leave anchor (button) or simply move off 300 m; it ends on Anchored, after
 30 minutes within 150 m of one spot (ending when you got there), or when the
 Vesper has been off for 2 hours.
@@ -127,6 +131,8 @@ logged minute sailing or motoring: the switch, then motoring found in the data
 (pointing under 38° true, or too fast to be sailing in under 14 kn), then the
 stretches marked in the app (`polars/harvest-moon-cfg`: `motor` marked
 Motoring, `keeps` marked Sailing; the newest mark wins where they overlap).
+They're marked on a trip's map (tap where it changed) or on a day's polar
+timeline; both write the same marks.
 The polar leaves the motoring out; a stretch marked Sailing goes in even where
 the switch said Motoring. Where the call differs from the switch it goes in
 `polar_drive.json` (`--drive`), and the logbook moves that time between each
