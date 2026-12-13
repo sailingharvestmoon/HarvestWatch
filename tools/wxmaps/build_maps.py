@@ -746,7 +746,12 @@ def _build_whole(name, cfg, out_dir):
     """UKMO and ICON: the same output as _build_model, from whole-field files."""
     run = pick_run(cfg)
     if run is None:
-        print(f"{name}: no complete run found", flush=True); return None
+        print(f"{name}: no complete run found", flush=True)
+        if cfg["src"] == "dwd":                  # say what the server does have
+            for hh in (0, 6, 12, 18):
+                print(f"{name}: " + dwd_listing(f"{DWD_ICON}/{hh:02d}/{ICON_FIELDS['u'].lower()}/", 6), flush=True)
+            print(f"{name}: " + dwd_listing(f"{DWD_ICON}/00/", 60), flush=True)
+        return None
     d, hh = run.strftime("%Y%m%d"), run.hour
     print(f"{name}: run {d} {hh:02d}z, {len(cfg['steps'])} steps", flush=True)
     lats, lons = target_grid(cfg["res"])
