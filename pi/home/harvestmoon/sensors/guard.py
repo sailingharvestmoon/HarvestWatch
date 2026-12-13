@@ -1156,7 +1156,7 @@ def check_wind():
 
 def check_awa():
     """At anchor the boat should lie roughly head to wind. Sitting well off the
-    bow for a sustained period means something is holding her sideways - current
+    bow for a sustained period means something is holding the boat sideways - current
     against wind, a fouled rode, or a bridle problem."""
     if not cfg["awaEnabled"]: return
     awa = fresh("awa")

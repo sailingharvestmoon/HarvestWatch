@@ -8,13 +8,13 @@ mostly in deciding what to throw away:
   * motoring rows go - the switch's, the motoring found in the data, and any
     stretch marked Motoring in the app (and a stretch marked Sailing comes back)
   * anything not in steady state goes, because a boat accelerating out of a
-    tack is not evidence about how fast she sails
+    tack is not evidence about how fast the boat sails
   * what survives is binned by true wind speed and angle, and each cell takes
     a high percentile of the surviving boat speeds -- a polar should describe
     the boat sailed well, not sailed averagely
 
-It also checks port against starboard. If she is consistently faster on one
-tack, she isn't; the masthead unit is rotated.
+It also checks port against starboard. If the boat is consistently faster on one
+tack, it isn't; the masthead unit is rotated.
 
     python3 polar_build.py
     python3 polar_build.py --since 2026-11-08      # just the passage
@@ -461,15 +461,15 @@ def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None, motor=()):
 
        g, the Pi's own call, before any choice made in the app:
          m  motoring by the switch (the frame's button, the app, or the engine's rpm)
-         z  the speed log read zero while she was moving
+         z  the speed log read zero while the boat was moving
          r  not moving: at anchor or moored with the state left on Sailing
             (under 0.6 kn both over the ground and through the water)
-         a  motoring found in the data: pointing higher than she can sail
-            (true wind angle under 38 deg) or faster than she can sail in that
+         a  motoring found in the data: pointing higher than the boat can sail
+            (true wind angle under 38 deg) or faster than it can sail in that
             wind (35% and 1.2 kn over the design polar, under 14 kn of wind);
             three minutes or more, gaps of up to four minutes joined
          s  sailing
-       d, how she was driven - what the logbook counts: g, except
+       d, how the boat was driven - what the logbook counts: g, except
          y  marked Motoring in the app ('motor')
          k  marked Sailing in the app ('keeps') over an m or an a
        f, what the polar makes of it:
@@ -538,7 +538,7 @@ def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None, motor=()):
         flags = []
         zero = sum(1 for v in moving if v["zero"])
         if len(moving) >= 5 and zero > 0.1 * len(moving):
-            flags.append("Water speed read zero for {:.0f}% of the time she was moving: paddlewheel fouled or not turning.".format(100.0 * zero / len(moving)))
+            flags.append("Water speed read zero for {:.0f}% of the time the boat was moving: paddlewheel fouled or not turning.".format(100.0 * zero / len(moving)))
         rs = [v["stw"] / v["sog"] for v in moving if v["sog"] > 3 and v["stw"] and v["stw"] > 0.5]
         ratio = statistics.median(rs) if len(rs) >= 20 else None
         if ratio and (ratio < 0.85 or ratio > 1.15):
@@ -551,7 +551,7 @@ def classify(M, raw, exclude=(), cuts=(), keeps=(), learn_from=None, motor=()):
         rd = raw.get(day, [0, 0])
         if rd[0] >= 300 and rd[1] > 0.01 * rd[0]:
             flags.append("Apparent wind over 60 kn in {:.1f}% of readings: sensor glitches.".format(100.0 * rd[1] / rd[0]))
-        # sail_h, motor_h, auto_h, you_h: how she was driven, days left out and cuts
+        # sail_h, motor_h, auto_h, you_h: how the boat was driven, days left out and cuts
         # included (what the logbook counts); cut_h: the polar's cuts
         h = lambda m: round(m / 60.0, 2)
         days.append({"day": day, "sail_h": h(cnt["s"] + cnt["k"] + cnt["z"]), "motor_h": h(cnt["m"]),
@@ -585,7 +585,7 @@ def write_days(mins, days, folder):
 
 
 def write_drive(mins, path):
-    """For the logbook: every minute where how she was driven differs from what
+    """For the logbook: every minute where how the boat was driven differs from what
     the switch logged, {minute (UTC): ["m" or "s", seconds the switch had the
     other way]} - motoring found in the data or marked in the app, and sailing
     marked in the app where the switch said motoring."""
@@ -639,7 +639,7 @@ def main():
     p.add_argument("--drive", help="write, for the logbook, the minutes where sailing or motoring differs from the switch")
     p.add_argument("--days-dir", help="write each day's minute-by-minute timeline here (for the app)")
     p.add_argument("--cache", help="keep each day's results here so a rebuild only reads days that changed")
-    p.add_argument("--learn-from", help="YYYY-MM-DD: learn only from this day on (e.g. a new propeller); "
+    p.add_argument("--learn-from", help="YYYY-MM-DD: learn only from this day on (e.g. after a change to the boat); "
                                         "earlier days still get their timelines but aren't used")
     args = p.parse_args()
     exclude = set(d.strip() for d in args.exclude.split(",") if d.strip())
@@ -779,7 +779,7 @@ def main():
     if ratio:
         print("\nMeasured vs estimated: ratio {:.3f} across {} cells.".format(
             ratio, measured))
-        print("  She is {:.1f}% {} than the design estimate; unfilled cells".format(
+        print("  The boat is {:.1f}% {} than the design estimate; unfilled cells".format(
             abs(ratio - 1) * 100, "quicker" if ratio > 1 else "slower"))
         print("  are rescaled to match.")
     table = fill_from_estimate(table, ratio)

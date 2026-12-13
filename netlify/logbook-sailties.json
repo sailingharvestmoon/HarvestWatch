@@ -1,6 +1,6 @@
 {
 "source": "SailTies resume export, 4 December 2026",
-"note": "Voyages logged in SailTies before the boat logged her own trips. Distances and times are SailTies' figures. SailTies' tracks are not in its export, so a and b are the start and finish placed from their names: roughly right, not exact.",
+"note": "Voyages logged in SailTies before the boat logged its own trips. Distances and times are SailTies' figures. SailTies' tracks are not in its export, so a and b are the start and finish placed from their names: roughly right, not exact.",
 "boats": [{"name": "Island Packet 380", "make": "Island Packet", "model": "380", "loa_ft": 39, "loa_m": 12.0, "own": true}, {"name": "Dufour 44.3", "make": "Dufour", "model": "44", "loa_ft": 46, "loa_m": 13.91}, {"name": "J80", "make": "J/Boats", "model": "J/80", "loa_ft": 26, "loa_m": 8.0}, {"name": "Beneteau 331", "make": "Beneteau", "model": "331", "loa_ft": 34, "loa_m": 10.34}],
 "voyages": [
 {"id": "st-20261127-1", "d0": "2026-11-27", "d1": "2026-11-27", "title": "Ábacos to Exumas", "from": "Little Harbour Bay", "to": "Great Egg Island", "c0": "Bahamas", "c1": "Bahamas", "a": [26.33, -76.99], "b": [25.495, -76.885], "nm": 54, "s": 36000, "night": 0, "boat": "Island Packet 380", "role": "Skipper", "sig": "Sunny Jones", "tidal": true},
