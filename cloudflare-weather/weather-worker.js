@@ -1292,6 +1292,26 @@ function bahRegion(g) {
   const titled = incl.toLowerCase().replace(/\b([a-z])/g, c => c.toUpperCase()).replace(/\bThe\b/g, 'the');
   return { name, incl: titled, parts };
 }
+// The feed's own parser misses a region heading it doesn't recognise (the 13 Dec
+// 2026 bulletin spelled it "NORHWEST BAHAMAS"), and leaves that region's text at
+// the end of the region before it: Eleuthera's forecast showed as the Northern
+// Bahamas'. So each marine region is split again wherever another "(INCLUDING ...)"
+// list starts, and named from its list as usual. If the feed also lists a region
+// on its own, the copy with more parts is kept.
+function bahSplitRegions(list) {
+  const out = [];
+  for (const g of list || []) {
+    const raw = String((g && g.rawText) || '');
+    const cuts = [0, ...[...raw.matchAll(/\(INCLUDING /gi)].map(m => m.index).filter(i => i > 0), raw.length];
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const piece = raw.slice(cuts[k], cuts[k + 1]).replace(/\s*[A-Z][A-Z .]*BAHAMAS\s*$/, '');
+      out.push(bahRegion({ ...g, rawText: piece, regionName: k ? '' : g && g.regionName }));
+    }
+  }
+  const best = new Map();
+  for (const r of out) if (!best.has(r.name) || r.parts.length > best.get(r.name).parts.length) best.set(r.name, r);
+  return out.filter(r => best.get(r.name) === r);
+}
 // "ISSUED BY ... AT 6:00 P.M. EST FRIDAY, NOVEMBER 27 TH , 2026" -> ms
 function bahIssued(raw) {
   const t = String(raw || '').replace(/\s+/g, ' ');
@@ -1322,7 +1342,7 @@ async function jobBahamas(e, st) {
       issued: bahIssued(raw) || Date.parse(M.issuedAt || M.issued_at || '') || null, file: M.sourceFileName || M.source_file_name || '',
       next: nx ? nx[1].trim() : '', situation: bahClean(M.generalSituation || M.general_situation).replace(/^GENERAL SITUATION:\s*/i, ''),
       outlook: bahClean(M.outlook), tropical: bahClean(M.tropicalOutlook || M.tropical_outlook), warnings: txt(M.warnings),
-      regions: (M.regionForecasts || M.region_forecasts || []).map(bahRegion),
+      regions: bahSplitRegions(M.regionForecasts || M.region_forecasts),
       days: (M.extendedForecasts || M.extended_forecasts || []).map(d => ({ date: d.date, summary: bahClean(d.summary), advisory: bahClean(d.advisory),
         winds: String(d.winds || '').replace(/\n(?![A-Z][a-z]+[ ,&])/g, ' ').trim(), seas: String(d.seas || '').replace(/\n(?![A-Z][a-z]+[ ,&:])/g, ' ').trim(), weather: bahClean(d.weather) }))
     };
