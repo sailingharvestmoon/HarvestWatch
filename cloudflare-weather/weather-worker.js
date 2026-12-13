@@ -1654,10 +1654,10 @@ export function zoneList(txt) {
 }
 
 // ═══ DAILY BRIEFING ════════════════════════════════════════════════
-// A short written forecast for the forecast spot, from the model picked on
-// the app's Dashboard (fcDash): by default the one that has been closest to
-// the boat's own wind lately ("best"), or a fixed model, or the average of
-// all if that's what's picked. PredictWind's "Daily Briefing" made ours:
+// A short written forecast for the forecast spot, from the model the app's
+// Validation page ranks first: the one closest to the boat's own wind over the
+// last 3 days (bestModel), ECMWF until there's enough to rank. The other
+// models still feed the agreement line. PredictWind's "Daily Briefing" made ours:
 // today and tonight, tomorrow, the next days, seas, pressure, how well the
 // models agree, tides, and which model has been best here lately.
 // Written with every forecast to weather/<vessel>-briefing; pushed to ntfy
@@ -1716,19 +1716,26 @@ function windTxt(p) {
 }
 const tRange = p => p.thi === null ? '' : p.tlo === p.thi ? `${p.thi}°F.` : `${p.tlo}–${p.thi}°F.`;
 async function writeBriefing(e, data) {
-  // Which model: the Dashboard's choice (fcDash) - "best" (default), "avg", or a model id.
-  const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
+  // Which model: the one Validation ranks first, the closest to the boat's own
+  // wind over the last 3 days (bestModel). One read feeds both the Model line
+  // and "Best here lately", so they can't disagree; it's tried twice. Without
+  // a ranking (too little measured wind, or the read failing) ECMWF, and the
+  // Model line says why.
+  const names = MODEL_NAMES;
   const okIds = Object.entries(data.models).filter(([, r]) => r.ok && r.h).map(([id]) => id);
-  let pick = 'best';
-  try { const c = await fsGet(e, `alarms/${e.VESSEL_ID}`, ['fcDash']); pick = str(c && c.fcDash) || 'best'; } catch (err) {}
-  let only = null, label = '';
-  if (pick === 'avg') { label = `average of ${okIds.length} models`; }
+  let best = null, why = '';
+  for (let k = 0; k < 2 && !best; k++) {
+    try { best = await bestModel(e); if (!best) why = 'not yet enough measured wind to rank the models'; }
+    catch (err) { why = 'the Validation scores could not be read this time'; }
+  }
+  let only, label;
+  if (best && okIds.includes(best.id)) { only = best.id; label = `${names[only] || only}, the most accurate here lately`; }
   else {
-    let best = null; try { best = await bestModel(e, true); } catch (err) {}
-    if (pick !== 'best' && okIds.includes(pick)) { only = pick; label = names[pick] || pick; }
-    else if (best && okIds.includes(best)) { only = best; label = `${names[best] || best}, best here lately`; }
-    else { only = okIds.includes('ecmwf') ? 'ecmwf' : okIds[0]; label = names[only] || only; }
-    if (pick !== 'best' && !okIds.includes(pick)) label += ` (${names[pick] || pick} not available)`;
+    only = okIds.includes('ecmwf') ? 'ecmwf' : okIds[0];
+    if (best) why = `${names[best.id] || best.id}, the most accurate here lately, has no forecast this hour`;
+    label = `${names[only] || only} (${why})`;
+  }
+  {
     const M = data.models[only] || {};
     if (M.run && M.run.run) label += `, ${String(new Date(M.run.run).getUTCHours()).padStart(2, '0')}z run`;
     if (M.stale) label += ' (older copy: the last update failed)';
@@ -1803,7 +1810,7 @@ async function writeBriefing(e, data) {
       }
     }
   } catch (err) {}
-  try { const b = await bestModel(e); if (b) S.push({ h: 'Best here lately', t: b }); } catch (err) {}
+  if (best) S.push({ h: 'Best here lately', t: best.text });
   BRIEF_SINGLE = false;
   const place = data.place || 'the boat';
   const title = `${new Date(now).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'short', day: 'numeric' })} · ${place}`;
@@ -1812,21 +1819,28 @@ async function writeBriefing(e, data) {
   await fsWrite(e, `weather/${e.VESSEL_ID}-briefing`, { data: JSON.stringify({ at: now, title, place, tz, model: only || 'avg', label, sections: S }), text, updatedAt: now }, false);
   return { sections: S.length };
 }
-// The model closest to the boat's own wind over the last 3 days (as Validation scores it).
-async function bestModel(e, idOnly) {
-  const [o, f] = await Promise.all([fsGet(e, `weather/${e.VESSEL_ID}-obs`), fsGet(e, `weather/${e.VESSEL_ID}-fchist`)]);
-  const O = parse(str(o && o.data), {}).h || {}, F = parse(str(f && f.data), {}).h0 || {}, from = Date.now() - 72 * HOUR, k10 = Math.pow(10 / (56 * .3048), .11);
-  const sc = {};
+// The model closest to the boat's own wind over the last 3 days, scored as the
+// app's Validation page does by default (3 days, as forecast at the time, only
+// hours when the boat was within 5 nm of where the forecast was for; 6+ hours
+// to count): { id, text }, or null with too little to go on. Throws if it
+// can't read the scores.
+export function rankModels(O, F, now) {
+  const from = now - 72 * HOUR, k10 = Math.pow(10 / (56 * .3048), .11), sc = {};
   for (const [k, b] of Object.entries(O)) {
-    if (+k < from || b[0] < 3 || !F[k]) continue;
+    const f = F[k];
+    if (+k < from || b[0] < 3 || !f) continue;
+    if (b[6] != null && b[7] != null && f.la != null && f.lo != null && havKm(b[6], b[7], f.la, f.lo) >= 5 * 1.852) continue;
     const ws = b[1] / b[0] * k10;
-    for (const [id, v] of Object.entries(F[k].m || {})) { if (v[0] === null) continue; (sc[id] = sc[id] || [0, 0])[0] += Math.abs(v[0] - ws); sc[id][1]++; }
+    for (const [id, v] of Object.entries(f.m || {})) { if (v[0] === null) continue; (sc[id] = sc[id] || [0, 0])[0] += Math.abs(v[0] - ws); sc[id][1]++; }
   }
-  const r = Object.entries(sc).filter(([, v]) => v[1] >= 6).map(([id, v]) => [id, v[0] / v[1]]).sort((a, b) => a[1] - b[1]);
-  if (!r.length) return idOnly ? null : '';
-  if (idOnly) return r[0][0];
-  const names = { ecmwf: 'ECMWF', gfs: 'GFS', ukmo: 'UKMO', icon: 'ICON', nam: 'NAM', hrrr: 'HRRR', aifs: 'AIFS' };
-  return `${names[r[0][0]] || r[0][0]}, within ${r[0][1].toFixed(1)} kn of the boat's wind on average over the last 3 days${r[1] ? ` (next ${names[r[1][0]] || r[1][0]}, ${r[1][1].toFixed(1)} kn)` : ''}.`;
+  return Object.entries(sc).filter(([, v]) => v[1] >= 6).map(([id, v]) => [id, v[0] / v[1]]).sort((a, b) => a[1] - b[1]);
+}
+async function bestModel(e) {
+  const [o, f] = await Promise.all([fsGet(e, `weather/${e.VESSEL_ID}-obs`), fsGet(e, `weather/${e.VESSEL_ID}-fchist`)]);
+  const r = rankModels(parse(str(o && o.data), {}).h || {}, parse(str(f && f.data), {}).h0 || {}, Date.now());
+  if (!r.length) return null;
+  const n = id => MODEL_NAMES[id] || id;
+  return { id: r[0][0], text: `${n(r[0][0])}, within ${r[0][1].toFixed(1)} kn of the boat's wind on average over the last 3 days${r[1] ? ` (next ${n(r[1][0])}, ${r[1][1].toFixed(1)} kn)` : ''}.` };
 }
 // The Daily Briefing push: queued in the outbox (see PUSHES) once a day, at
 // the hour set in the app (local time at the forecast spot). If the briefing

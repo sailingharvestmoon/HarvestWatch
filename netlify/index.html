@@ -3184,8 +3184,8 @@ function fcExpandAll() {
 }
 
 // ═══ DAILY BRIEFING / MARINE FORECAST ══════════════════════════════
-// Both written by the weather worker: the briefing from all the models
-// together with every forecast (weather/<vessel>-briefing), the official
+// Both written by the weather worker: the briefing with every forecast, from
+// the model Validation ranks first (weather/<vessel>-briefing), the official
 // NWS marine forecast for the boat's zone every 3 h (weather/<vessel>-marine).
 const BR = { b: null, m: null, atB: 0, atM: 0 };
 async function wxDoc(k) {
@@ -3201,7 +3201,7 @@ function paintBrief() {
   const B = BR.b;
   if (!BR.atB) { el.innerHTML = '<p class="note" style="padding:16px 4px">Loading…</p>'; return; }
   if (!B) { el.innerHTML = '<div class="card pad"><p class="note">No briefing yet. The weather worker writes one with every hourly forecast.</p></div>'; return; }
-  el.innerHTML = `<div class="br-head"><h2>${esc(B.title)}</h2><span class="note">Written ${ago(B.at)} from all the models together</span></div>`
+  el.innerHTML = `<div class="br-head"><h2>${esc(B.title)}</h2><span class="note">Written ${ago(B.at)}</span></div>`
     + `<div class="list">${B.sections.map(x => `<div class="row br-row"><div class="txt"><b>${esc(x.h)}</b><span>${esc(x.t)}</span></div></div>`).join('')}</div>`
     + `<p class="note" style="margin:10px 4px 0">To have it pushed to your phone each morning: Alerts → Daily briefing. The Graphs, Tables and Marine forecast have the detail behind it.</p>`;
 }
@@ -3374,12 +3374,15 @@ async function loadValid(force) {
 }
 function vaSet(k, v) { VA[k] = v; paintValid(); }
 // The model closest to the boat's wind over the last 3 days (as forecast at the
-// time, 6+ hours to compare) - the Dashboard's and the Daily Briefing's default.
+// time, hours within 5 nm of the forecast's spot as Validation counts them, 6+
+// hours to compare) - the Dashboard's default. The Daily Briefing always uses
+// it (the weather worker's bestModel works it out the same way).
 function vaBestId() {
   if (!VA.obs || !VA.fc) return null;
   const O = VA.obs.h || {}, F = VA.fc.h0 || {}, from = Date.now() - 72 * 3600000, sc = {};
   for (const k of Object.keys(O)) {
-    const b = O[k]; if (+k < from || b[0] < 3 || !F[k]) continue;
+    const b = O[k], f = F[k]; if (+k < from || b[0] < 3 || !f) continue;
+    if (b[6] != null && b[7] != null && f.la != null && f.lo != null && haversine(b[6], b[7], f.la, f.lo) >= 5 * 1852) continue;
     const ws = b[1] / b[0] * ANEMO_TO_10M;
     for (const [id, v] of Object.entries(F[k].m || {})) { if (v[0] === null) continue; (sc[id] = sc[id] || [0, 0])[0] += Math.abs(v[0] - ws); sc[id][1]++; }
   }
