@@ -17,8 +17,8 @@ Sources (all free, no keys, no per-point limits):
                  (else its Google Cloud copy, else data.ecmwf.int - see ecmwf_get)
   UKMO           Met Office open data on AWS  met-office-atmospheric-model-data
                  (global 10 km, one NetCDF file per field per step)
-  ICON           DWD open data  opendata.dwd.de  (global 13 km, one bzip2'd
-                 GRIB2 file per field per step, on ICON's triangular grid)
+  ICON           DWD open data  opendata.dwd.de  (global 13 km, one GRIB2
+                 file per field per step, on ICON's triangular grid)
 For GFS, HRRR, ECMWF and AIFS only the fields needed are fetched, using each
 file's index and HTTP byte ranges. UKMO and ICON come a whole field at a time
 (their files are worldwide), and are cut down to the region as they arrive.
