@@ -772,7 +772,7 @@ body.full-wx .alarm-banner { top:env(safe-area-inset-top); }
 .loc-row .tick { color:var(--ok); font-weight:800; }
 
 /* toast */
-.toast { position:fixed; left:50%; top:calc(70px + env(safe-area-inset-top)); transform:translateX(-50%) translateY(-12px); opacity:0; z-index:900; background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; font-size:13.5px; font-weight:600; transition:.25s; pointer-events:none; max-width:90vw; text-align:center; }
+.toast { position:fixed; left:50%; top:calc(70px + env(safe-area-inset-top)); transform:translateX(-50%) translateY(-12px); opacity:0; z-index:1000; width:max-content; background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; font-size:13.5px; font-weight:600; transition:.25s; pointer-events:none; max-width:90vw; text-align:center; }   /* above every sheet (they go up to 960), so a message from one isn't hidden behind it */
 .toast.show { opacity:1; transform:translateX(-50%); pointer-events:auto; }   /* takes the tap that closes it, so nothing under it is hit */
 
 /* leaflet bits */
@@ -2692,30 +2692,55 @@ function saveFcu() {
 // Firestore at weather/<vessel>-forecast. The phone only reads that.
 let FC = null, fcLoading = false, fcLastRead = 0;
 const FC_URL = `${FSB}/weather/${VESSEL}-forecast`;
-async function loadForecast(force) {
-  if (fcLoading) return;
-  if (!force && FC && Date.now() - fcLastRead < 5 * 60000) { paintForecast(); return; }
+// fresh: straight from the internet, never the offline copy (Refresh asks for
+// this). The masked address isn't one the copy holds, so sw.js passes it
+// through, and it waits up to 20 s rather than the copy's 5. Returns whether
+// the read worked.
+async function loadForecast(force, fresh) {
+  if (fcLoading && !fresh) return false;
+  if (!force && FC && Date.now() - fcLastRead < 5 * 60000) { paintForecast(); return true; }
   fcLoading = true; paintForecast();
+  let ok = false;
+  const ctl = fresh && window.AbortController ? new AbortController() : null, timer = ctl && setTimeout(() => ctl.abort(), 20000);
   try {
-    const r = await fetch(FC_URL, { cache: 'no-store' });
+    const r = await fetch(fresh ? FC_URL + '?mask.fieldPaths=data&mask.fieldPaths=requestAt' : FC_URL, { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
     if (r.ok) {
       const f = (await r.json()).fields || {};
-      if (str(f.data)) FC = JSON.parse(str(f.data));
+      const nf = str(f.data) ? JSON.parse(str(f.data)) : null;
+      // a slow read of the saved copy mustn't replace a newer forecast
+      if (nf && (!FC || !(nf.at < FC.at))) FC = nf;
       FC_REQ = num(f.requestAt) || 0;
+      ok = true;
     }
     fcLastRead = Date.now();
-  } catch (e) { toast('Could not read the forecast', 3000); }
+  } catch (e) { if (!fresh) toast('Could not read the forecast', 3000); }
+  clearTimeout(timer);
   fcLoading = false; paintForecast();
+  return ok;
 }
-let FC_REQ = 0;
-// Ask the Pi for a fresh pull now rather than waiting for the hour.
+let FC_REQ = 0, fcAsking = false;
+const fcTimeout = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(() => ok(false), ms))]);
+// ↻ Refresh: read the latest forecast straight from the internet, and ask the
+// weather worker for a new one now rather than at the next hour.
 async function requestForecast() {
-  let ok = false;
-  try {
-    ok = await fsSend(FC_URL + '?updateMask.fieldPaths=requestAt', { requestAt: fI(Date.now()) });
-  } catch (e) {}
-  toast(ok ? 'Refreshing the forecast — about a minute' : 'Could not reach the cloud', 3500);
-  if (ok) { FC_REQ = Date.now(); paintForecast(); setTimeout(() => loadForecast(true), 75000); setTimeout(() => loadForecast(true), 150000); }
+  if (fcAsking) return;
+  fcAsking = true; if ($('fcSet').classList.contains('open')) paintFcSet();
+  toast('Checking for a newer forecast…', 25000);
+  offRetry();   // if the offline copy is showing, try the internet again now
+  const [read, asked] = await Promise.all([
+    loadForecast(true, true),
+    fcTimeout(fsSend(FC_URL + '?updateMask.fieldPaths=requestAt', { requestAt: fI(Date.now()) }).catch(() => false), 20000),
+  ]);
+  fcAsking = false;
+  if (read && OFF.active) offProbe();
+  if (asked) {
+    FC_REQ = Date.now();
+    toast(`Asked for a fresh forecast. It takes about a minute${FC && FC.at ? `; the one showing was made ${ago(FC.at)}` : ''}.`, 6000);
+    setTimeout(() => loadForecast(true, true), 75000); setTimeout(() => loadForecast(true, true), 150000);
+  } else if (read && authJustDenied()) toast('Not saved — this phone needs to sign in (Boat tab).', 6000);
+  else if (read) toast(`Couldn't ask for a fresh forecast. The latest one is showing, made ${FC && FC.at ? ago(FC.at) : 'recently'}.`, 6000);
+  else toast(`No internet, so no fresh forecast${OFF.manifest ? `. The table is showing the copy saved ${offWhen(OFF.manifest.savedAt)}` : ''}. Try again when you're back online.`, 8000);
+  paintForecast();
 }
 
 // Colour scales, in the spirit of PredictWind's.
@@ -3068,17 +3093,16 @@ function paintFcSet() {
     <div class="seg">${[3, 7].map(d => `<button class="${FCU.days === d ? 'on' : ''}" onclick="setFcDays(${d});paintFcSet()">${d} days</button>`).join('')}</div>
     <div class="section-title">Rows</div>
     <div class="btn-row"><button class="btn" onclick="fcExpandAll();paintFcSet()">${all ? 'Close every row' : 'Open every row'}</button></div>
-    <div class="section-title">Zoom</div>
-    <div class="btn-row"><button class="btn" onclick="fcZoomStep(-1)">− Smaller</button><button class="btn" onclick="fcZoomStep(1)">+ Bigger</button></div>
     <div class="section-title">Forecast</div>
-    <div class="btn-row"><button class="btn primary" onclick="requestForecast()">↻ Refresh now</button></div>
+    <div class="btn-row"><button class="btn primary" onclick="requestForecast()"${fcAsking ? ' disabled' : ''}>${fcAsking ? 'Checking…' : '↻ Refresh now'}</button></div>
+    <p class="note" style="margin:6px 4px 0">${FC && FC.at ? `This forecast was made ${ago(FC.at)}${OFF.active && OFF.manifest && FC.at <= OFF.manifest.savedAt ? `, from the copy saved on this phone (no internet)` : ''}. ` : ''}It updates every hour; Refresh asks for a new one now.</p>
     <div style="height:12px"></div>`;
 }
 
-// ─── Table zoom (pinch or − / +) ──────────────────────────────────
+// ─── Table zoom (pinch) ──────────────────────────────────────────
 // Shrinks every column and row together, PredictWind-style, so more hours
-// and more models fit on the screen. The hour under the fingers (or the
-// first hour showing, for the buttons) stays put.
+// and more models fit on the screen. The hour under the fingers stays put.
+// (The − / + buttons were removed in Dec 2026: pinch only.)
 const FCZ_MIN = .12, FCZ_MAX = 1.25, FCZ_TINY = .36;   // under FCZ_TINY: colours only, like PredictWind zoomed right out
 function fcZoomVars(s) {
   const tiny = s < FCZ_TINY;
@@ -3155,7 +3179,6 @@ function fcPinCheck() {
   box.addEventListener('scroll', () => { const inn = $('fcPinIn'); if (inn) inn.scrollLeft = box.scrollLeft; fcDayStick(); }, { passive: true });
   view.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; fcPinCheck(); }); }, { passive: true });
 })();
-function fcZoomStep(dir) { fcApplyZoom(FCU.zoom * (dir > 0 ? 1.3 : 1 / 1.3)); }
 (function fcPinch() {
   const box = $('fcBox'); if (!box) return;
   let p0 = null, raf = 0, want = null;
@@ -5324,10 +5347,21 @@ async function offProbe() {
 function offSetActive(on) {
   if (OFF.active === on) return;
   OFF.active = on;
+  if (!on && FC) loadForecast(true);   // back online: replace the saved copy with the latest
   if (on && !OFF.told && OFF.manifest) { OFF.told = true; toast(`No internet: weather is from the copy saved ${offWhen(OFF.manifest.savedAt)}`, 5000); }
   offPaint(); offApplyLand();
   if (WM.ready) wmPaintTime();
 }
+// Ask sw.js to try the internet again now rather than wait out its 30 s hold.
+function offRetry() {
+  const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (c && OFF.active) try { c.postMessage({ hw: 'retry' }); } catch (e) {}
+}
+// While the saved copy is showing, look for the internet every 30 s, and when
+// the phone says it's back, so the "No internet" bar doesn't outstay it.
+setInterval(() => { if (OFF.active && !document.hidden) offProbe(); }, 30000);
+window.addEventListener('online', () => { if (OFF.active) { offRetry(); offProbe(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && OFF.active) offProbe(); });
 function offWhen(ms) {
   return new Date(ms).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
