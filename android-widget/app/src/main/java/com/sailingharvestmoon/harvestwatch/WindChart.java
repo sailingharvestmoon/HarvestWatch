@@ -104,11 +104,11 @@ final class WindChart {
             if (day != null && !day.isNull(i0 + k) && day.optInt(i0 + k, 1) == 0)
                 cv.drawRect(k * slot, 0, (k + 1) * slot, bottom, p);
 
-        // grid every 10 kn, labelled at the right
+        // grid every 10 kn, labelled at the left
         p.setColor(col.grid);
         p.setStrokeWidth(Math.max(1, dp * 0.75f));
         Paint gl = new Paint(txt);
-        gl.setTextAlign(Paint.Align.RIGHT);
+        gl.setTextAlign(Paint.Align.LEFT);
         gl.setTextSize(8 * dp);
         gl.setColor(col.muted);
         for (int kn = 10; kn < max; kn += 10) {
@@ -155,7 +155,7 @@ final class WindChart {
         // the grid's labels on top of the bars
         for (int kn = 10; kn < max; kn += 10) {
             float y = (float) (bottom - kn / max * barArea);
-            cv.drawText(String.valueOf(kn), w - 1, y - 1.5f * dp, gl);
+            cv.drawText(String.valueOf(kn), 1, y - 1.5f * dp, gl);
         }
 
         // every 3 hours: the direction, the speed, the hour
