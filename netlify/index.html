@@ -3649,17 +3649,66 @@ function paintDash() {
   }).join('') + `<div class="dash-day" style="display:block;padding:8px 14px;"><span class="note">${esc(S.label)} · bar shows each day's wind range, the tick its strongest gust.</span></div>`;
 }
 // ─── Anchorage exposure ────────────────────────────────────────────
-// How much open water lies upwind of the anchorage in every direction (from
-// NOAA's depths, 1-mile squares: land or drying ground stops it), and the
-// chop the forecast wind would raise across it over the next 48 hours.
+// How much open water lies upwind of the anchorage in every direction, and
+// the chop the forecast wind would raise across it over the next 48 hours.
+// Land stops it: OpenStreetMap's coastline (coast/, about 120 m), which sees
+// a harbour like Hatchet Bay as the pond it is, and NOAA's depths (1-mile
+// squares, which also give the depth along the way): land or drying ground.
 // Chop: fetch-limited Hs = 0.0016 U sqrt(F/g), no more than a fully built
 // sea (0.0214 U^2) nor 0.45 x the mean depth along the way. A rough guide.
-const ANCH = { key: '', rose: null, p: null };
+const ANCH = { key: '', rose: null, p: null }, ANCF = {};
+// One coast/ tile for the exposure: a Uint8Array (1 land), 1 all land, 0 all
+// sea, null outside the tiles or not loaded (then only NOAA's squares count).
+function anchFineTile(la, lo) {
+  const k = la + '_' + lo;
+  if (k in ANCF) return ANCF[k];
+  const keys = Object.keys(ANCF); if (keys.length > 8) delete ANCF[keys[0]];
+  return ANCF[k] = wmFineLoad().then(() => {
+    const ix = WMF.idx; if (!ix) return null;
+    if (la < ix.box[0] || la >= ix.box[2] || lo < ix.box[1] || lo >= ix.box[3]) return null;
+    if (ix.land.includes(k)) return 1;
+    if (!ix.coast.includes(k)) return 0;
+    return new Promise(res => {
+      const img = new Image(), R = ix.res;
+      img.onload = () => { try {
+        const c = document.createElement('canvas'); c.width = R; c.height = R;
+        const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, R, R).data, b = new Uint8Array(R * R);
+        for (let i = 0; i < b.length; i++) b[i] = d[i * 4] > 127 ? 1 : 0;
+        res(b);
+      } catch (e) { res(null); } };
+      img.onerror = () => res(null);
+      img.src = `coast/${k}.png?v=${ix.built}`;
+    });
+  }).catch(() => null);
+}
 async function anchRose(lat, lon) {
   const key = lat.toFixed(3) + ',' + lon.toFixed(3);
   if (ANCH.key === key) return ANCH.rose;
   const idx = await loadPreIndex(), info = idx && idx.depth; if (!info) return null;
   const img = await pxDepthImg(info); if (!img) return null;
+  // the coastline tiles within reach (30 nm is half a degree)
+  const T = {}, ks = new Set();
+  for (const dla of [-.55, 0, .55]) for (const dlo of [-.6, 0, .6]) ks.add(Math.floor(lat + dla) + '_' + Math.floor(lon + dlo));
+  await Promise.all([...ks].map(k => { const [a, o] = k.split('_').map(Number); return anchFineTile(a, o).then(t => { T[k] = t; }); }));
+  const FR = (WMF.idx && WMF.idx.res) || 900;
+  const fineAt = (la, lo) => {                                   // 1 land, 0 sea, null unknown
+    const a = Math.floor(la), o = Math.floor(lo), t = T[a + '_' + o];
+    if (t === null || t === undefined || t === 0 || t === 1) return t === undefined ? null : t;
+    const x = Math.min(FR - 1, Math.floor((lo - o) * FR)), y = Math.min(FR - 1, Math.floor((a + 1 - la) * FR));
+    return t[y * FR + x];
+  };
+  // A position on the shore line (the chart and OpenStreetMap differ by a
+  // cell or so) starts from the nearest water within about 350 m. None: no coastline.
+  let fine = fineAt(lat, lon) !== null, la0 = lat, lo0 = lon;
+  if (fine && fineAt(lat, lon) === 1) {
+    let best = null; const cosl = Math.cos(lat * Math.PI / 180);
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const la = lat + dy / FR, lo = lon + dx / FR, d2 = dy * dy + dx * dx * cosl * cosl;
+      if (fineAt(la, lo) === 0 && (!best || d2 < best[0])) best = [d2, la, lo];
+    }
+    if (best) { la0 = best[1]; lo0 = best[2]; } else fine = false;
+  }
   const R = 36, N = 2 * R + 1, px = Math.floor((lon - info.bbox[1]) * 60), py = Math.floor((lat - info.bbox[0]) * 60);
   const c = document.createElement('canvas'); c.width = N; c.height = N;
   const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, -(px - R), -(py - R));
@@ -3667,8 +3716,9 @@ async function anchRose(lat, lon) {
   const rose = [];
   for (let a = 0; a < 360; a += 10) {
     const r = a * Math.PI / 180; let nm = 30, sum = 0, n = 0;
-    for (let dist = .25; dist <= 30; dist += .25) {
-      const la = lat + dist / 60 * Math.cos(r), lo = lon + dist / 60 * Math.sin(r) / Math.cos(lat * Math.PI / 180);
+    for (let k = 1; k <= 750; k++) {                               // 0.04 nm steps, under one coastline cell
+      const dist = k * .04, la = la0 + dist / 60 * Math.cos(r), lo = lo0 + dist / 60 * Math.sin(r) / Math.cos(lat * Math.PI / 180);
+      if (fine && fineAt(la, lo) === 1) { nm = dist; break; }
       const cx = Math.floor((lo - info.bbox[1]) * 60) - (px - R), cy = Math.floor((la - info.bbox[0]) * 60) - (py - R);
       if (cx === R && cy === R) continue;                          // the anchorage's own square
       const v = at(cx, cy);
@@ -3724,7 +3774,7 @@ async function paintAnch(S, idx) {
   const strip = hrs.map(h => `<i style="background:${anchCol(h.c.ft)}" title="${esc(dashWhen(h.t, today))}: ${h.c.ft.toFixed(1)} ft"></i>`).join('');
   el.innerHTML = `<div class="anch">${svg}<div class="anch-t"><b>${esc(txt)}</b><p>${esc(verdict)}</p></div></div>`
     + `<div class="anch-strip">${strip}</div><div class="anch-key"><span>Now</span><span>+24 h</span><span>+48 h</span></div>`
-    + `<p class="note" style="margin-top:6px">Blue: open water by direction (rings at 5 and 30 nm); dots: where the wind will come from, coloured by the chop it raises here — green calm, yellow light, orange choppy, red rough. Wind from ${esc(S.label)}; NOAA depths in 1-mile squares, so small cays and harbours are only roughly seen.</p>`;
+    + `<p class="note" style="margin-top:6px">Blue: open water by direction (rings at 5 and 30 nm); dots: where the wind will come from, coloured by the chop it raises here — green calm, yellow light, orange choppy, red rough. Wind from ${esc(S.label)}; the coastline from OpenStreetMap (about 120 m), depths from NOAA (1-mile squares).</p>`;
 }
 function S_anchorPos() { return S.anchor && S.anchor.lat !== undefined ? { lat: S.anchor.lat, lon: S.anchor.lon } : null; }
 // Wind (coloured by strength) and gusts (dashed) for the next 48 hours, with
