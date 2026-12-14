@@ -52,14 +52,16 @@ final class Store {
         for (String[] d : DOCS) jobs.add(pool.submit(() -> get(BASE + d[1] + d[2])));
         SharedPreferences.Editor ed = prefs(c).edit();
         int ok = 0;
+        String err = null;
         for (int i = 0; i < DOCS.length; i++) {
             try {
                 String body = jobs.get(i).get(25, TimeUnit.SECONDS);
                 if (body != null && new JSONObject(body).has("fields")) {
                     ed.putString("doc_" + DOCS[i][0], body);
                     ok++;
-                }
-            } catch (Exception ignored) {
+                } else if (err == null) err = DOCS[i][1] + ": no data";
+            } catch (Exception e) {
+                if (err == null) err = describe(e);
             }
         }
         pool.shutdownNow();
@@ -82,6 +84,7 @@ final class Store {
             }
         }
         ed.putLong("tried", now);
+        ed.putString("err", ok == DOCS.length ? null : ok + " of " + DOCS.length + " arrived · " + err);
         if (ok > 0) ed.putLong("fetched", now);
         ed.putBoolean("offline", ok == 0);
         ed.apply();
@@ -122,7 +125,8 @@ final class Store {
         h.setRequestProperty("Accept", "application/json");
         h.setRequestProperty("User-Agent", "HarvestWatchWidget");
         try {
-            if (h.getResponseCode() != 200) return null;
+            int code = h.getResponseCode();
+            if (code != 200) throw new java.io.IOException("HTTP " + code + " from " + h.getURL().getHost());
             try (InputStream in = h.getInputStream()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[16384];
@@ -167,6 +171,25 @@ final class Store {
 
     static void setPage(Context c, int id, int page) {
         prefs(c).edit().putInt("page_" + id, page).apply();
+    }
+
+    /** What went wrong, readable: the root cause's type and message. */
+    private static String describe(Throwable e) {
+        while (e.getCause() != null && e.getCause() != e) e = e.getCause();
+        String m = e.getMessage();
+        return e.getClass().getSimpleName() + (m == null ? "" : ": " + m);
+    }
+
+    /** One line on the last download, for the app's screen. */
+    static String status(Context c) {
+        SharedPreferences p = prefs(c);
+        java.text.DateFormat t = android.text.format.DateFormat.getTimeFormat(c);
+        long tried = p.getLong("tried", 0), got = p.getLong("fetched", 0);
+        if (tried == 0) return "Not downloaded yet.";
+        String err = p.getString("err", null);
+        String s = "Last try " + t.format(new java.util.Date(tried)) + ": " + (err == null ? "all fine." : err);
+        if (err != null && got > 0) s += "\nLast good download " + t.format(new java.util.Date(got)) + ".";
+        return s;
     }
 
     static boolean offline(Context c) {

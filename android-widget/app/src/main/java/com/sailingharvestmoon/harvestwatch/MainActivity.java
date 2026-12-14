@@ -19,6 +19,7 @@ import android.widget.Toast;
 /** The app's one screen: how to add the widget, and buttons to add it, refresh it, or open Harvest Watch. */
 public class MainActivity extends Activity {
     private FrameLayout preview;
+    private TextView status;
     private int previewW, previewH, previewPage;    // dp, and which page
 
     @Override
@@ -39,10 +40,16 @@ public class MainActivity extends Activity {
         lp.bottomMargin = pad;
         preview.setLayoutParams(lp);
         showPreview();
+        status = new TextView(this);
+        status.setTextSize(13);
+        status.setText(Store.status(this));
         new Thread(() -> {
             Store.fetchAll(this);
             ForecastWidget.drawAll(this);
-            runOnUiThread(this::showPreview);
+            runOnUiThread(() -> {
+                showPreview();
+                status.setText(Store.status(this));
+            });
         }).start();
 
         if (getIntent().hasExtra("h")) {      // only the preview, at the size asked (for screenshots)
@@ -78,6 +85,7 @@ public class MainActivity extends Activity {
             pages.addView(b);
         }
         col.addView(pages);
+        col.addView(status);
 
         how.setText("To add it: touch and hold an empty spot on the home screen → Widgets → "
                 + "Harvest Watch → drag \"Harvest Watch forecast\" onto the screen.\n\n"
@@ -103,6 +111,7 @@ public class MainActivity extends Activity {
         refresh.setOnClickListener(x -> {
             sendBroadcast(new Intent(this, ForecastWidget.class).setAction(ForecastWidget.ACTION_REFRESH));
             Toast.makeText(this, "Refreshing…", Toast.LENGTH_SHORT).show();
+            status.postDelayed(() -> status.setText(Store.status(this)), 8000);
         });
         col.addView(refresh);
 
