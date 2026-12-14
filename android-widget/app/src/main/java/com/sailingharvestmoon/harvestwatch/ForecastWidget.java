@@ -51,7 +51,7 @@ public class ForecastWidget extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
-        refresh(c, goAsync());
+        refresh(c, goAsync(), false);
     }
 
     @Override
@@ -61,7 +61,7 @@ public class ForecastWidget extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context c, Intent intent) {
-        if (ACTION_REFRESH.equals(intent.getAction())) refresh(c, goAsync());
+        if (ACTION_REFRESH.equals(intent.getAction())) refresh(c, goAsync(), true);
         else if (ACTION_PAGE.equals(intent.getAction())) {
             int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0);
             Store.setPage(c, id, intent.getIntExtra("page", 0));
@@ -70,13 +70,13 @@ public class ForecastWidget extends AppWidgetProvider {
     }
 
     /** Fetch in the background, then draw every widget. */
-    static void refresh(Context context, PendingResult pending) {
+    static void refresh(Context context, PendingResult pending, boolean byHand) {
         Context c = context.getApplicationContext();
         updating = true;
         drawAll(c);
         new Thread(() -> {
             try {
-                Store.fetchAll(c);
+                Store.fetchAll(c, byHand);
             } finally {
                 updating = false;
                 try {

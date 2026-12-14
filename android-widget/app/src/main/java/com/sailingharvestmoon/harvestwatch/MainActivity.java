@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         status.setTextSize(13);
         status.setText(Store.status(this));
         new Thread(() -> {
-            Store.fetchAll(this);
+            Store.fetchAll(this, true);
             ForecastWidget.drawAll(this);
             runOnUiThread(() -> {
                 showPreview();

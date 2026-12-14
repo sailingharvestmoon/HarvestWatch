@@ -45,8 +45,12 @@ final class Store {
         return c.getSharedPreferences("forecast", Context.MODE_PRIVATE);
     }
 
-    /** Fetches every document, in parallel. Returns how many arrived. */
     static int fetchAll(Context c) {
+        return fetchAll(c, false);
+    }
+
+    /** Fetches every document, in parallel. Returns how many arrived. byHand: the person asked (tapped refresh or opened the app). */
+    static int fetchAll(Context c, boolean byHand) {
         ExecutorService pool = Executors.newFixedThreadPool(DOCS.length);
         List<Future<String>> jobs = new ArrayList<>();
         for (String[] d : DOCS) jobs.add(pool.submit(() -> get(BASE + d[1] + d[2])));
@@ -75,7 +79,7 @@ final class Store {
             } catch (Exception ignored) {
             }
         }
-        if (now - p.getLong("releaseAt", 0) > 6 * 3600_000L) {
+        if (byHand || now - p.getLong("releaseAt", 0) > 3600_000L) {   // a new build: hourly, or whenever asked
             try {
                 String r = get(RELEASE_API);
                 java.util.regex.Matcher m = r == null ? null : java.util.regex.Pattern.compile("build (\\d+)").matcher(new JSONObject(r).optString("body"));
