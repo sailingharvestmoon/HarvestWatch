@@ -71,7 +71,7 @@ final class Store {
         pool.shutdownNow();
         long now = System.currentTimeMillis();
         SharedPreferences p = prefs(c);
-        // Nassau's tides (twice a day is plenty) and whether there's a newer build (every 6 h)
+        // Nassau's tides (twice a day is plenty) and whether there's a newer build (only when asked)
         if (now - p.getLong("nassauAt", 0) > 12 * 3600_000L) {
             try {
                 String t = nassauTides(p);
@@ -79,7 +79,7 @@ final class Store {
             } catch (Exception ignored) {
             }
         }
-        if (byHand || now - p.getLong("releaseAt", 0) > 3600_000L) {   // a new build: hourly, or whenever asked
+        if (byHand) {   // a new build: only when the person asks (tapped refresh or opened the app)
             try {
                 String r = get(RELEASE_API);
                 java.util.regex.Matcher m = r == null ? null : java.util.regex.Pattern.compile("build (\\d+)").matcher(new JSONObject(r).optString("body"));

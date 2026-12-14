@@ -58,7 +58,7 @@ Tap any part to open that page of Harvest Watch. ↻ refreshes now. It follows t
 - **Refreshing:** about every 30 minutes (Android's shortest; the forecast is made hourly), and
   whenever you tap ↻. With no signal it keeps showing the last copy, marked "offline".
 - **Updating:** each change to this folder builds a new copy at the same link. The widget checks
-  GitHub every 6 hours and shows **Update available · tap to install** when there's a newer one:
+  GitHub when you tap ↻ (or open the app) and shows **Update available · tap to install** when there's a newer one:
   tap it, open the download, and Install. It goes over the old one; the widget stays where it is.
 - **Where it reads from:** the weather documents the weather worker writes
   (`weather/harvest-moon`, `-briefing`, `-marine`, `-forecast`, `-wxstate`, `-bahamas`), straight

@@ -34,7 +34,7 @@
     <LinearLayout android:id="@+id/page_days" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:visibility="gone" />
     <LinearLayout android:id="@+id/page_sea" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:visibility="gone" />
 
-    <LinearLayout android:id="@+id/tabs" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal" android:gravity="center">
+    <LinearLayout android:id="@+id/tabs" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal" android:gravity="center">
         <TextView android:id="@+id/tab0" style="@style/WidgetTab" android:text="Now" />
         <TextView android:id="@+id/tab1" style="@style/WidgetTab" android:text="Days" />
         <TextView android:id="@+id/tab2" style="@style/WidgetTab" android:text="Sea" />
