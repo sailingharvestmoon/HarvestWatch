@@ -263,8 +263,9 @@ public class ForecastWidget extends AppWidgetProvider {
         // the next five days
         v.removeAllViews(R.id.strip);
         int k = 0;
-        for (Forecast.Day d : days) {
-            if (d.name.equals("Today") || d.night || k >= 5) continue;
+        for (int i = 2; i < days.size(); i++) {      // after the two cards above
+            Forecast.Day d = days.get(i);
+            if (d.night || k >= 5) continue;
             RemoteViews col5 = new RemoteViews(c.getPackageName(), R.layout.w_col);
             col5.setTextViewText(R.id.dn, x.f.split.containsKey(d.date) ? withStar(x, d.name) : d.name);
             col5.setTextViewText(R.id.emoji, d.emoji);

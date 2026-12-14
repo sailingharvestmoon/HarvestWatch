@@ -122,7 +122,7 @@ final class Forecast {
 
     static Rain rainOf(String t) {
         if (t == null) return null;
-        Matcher m = Pattern.compile("(\\d+)(?:\\s*to\\s*(\\d+))?%").matcher(t);
+        Matcher m = Pattern.compile("(\\d+)(?:\\s*(?:to|\u2013|-)\\s*(\\d+))?\\s*%").matcher(t);
         if (!m.find()) return null;
         Rain r = new Rain();
         r.txt = m.group(2) != null ? m.group(1) + "\u2013" + m.group(2) + "%" : m.group(1) + "%";
@@ -207,6 +207,48 @@ final class Forecast {
         return la > 20.5 && la < 27.6 && lo > -80.6 && lo < -72.4;
     }
 
+    /** The 6 PM issue: "...tonight through to Monday morning, veering ... beginning Monday afternoon." */
+    private void eveningDays(JSONObject r, String night, String tomorrow) {
+        String wTxt = r.optString("winds"), skyTxt = r.optString("sky"), rainTxt = r.optString("rain");
+        String[] w = wTxt.split(",\\s*(?=(?i)becoming|veering|backing)", 2);
+        String[] sky = skyTxt.split("(?i),\\s*(?:becoming|turning)\\s*|\\.\\s+(?=\\S)", 2);
+        String[] rn = rainTxt.split("(?i),\\s*(?=(?:de|in)creasing)", 2);
+        String when = "(?i)\\s*(?:tonight|overnight)?\\s*(?:through(?: to)?|until|into)?\\s*(?:early\\s+)?(?:"
+                + "monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\\s+(?:morning|afternoon|evening)?|(?i)\\s*\\b(?:tonight|overnight)\\b";
+        Wind nw = bahWinds(w[0]);
+        Wind tw = w.length > 1 ? bahWinds(w[1].replaceFirst("(?i)^(becoming|veering|backing)\\s+", "")) : nw;
+        if (nw != null) nw.rest = nw.rest.replaceAll(when, "").trim();
+        Rain rain = rainOf(rn[0]);
+        Rain tRain = rn.length > 1 ? rainOf(rn[1]) : rainOf(rn[0]);
+        if (rn.length == 1 && tRain != null && rainTxt.toLowerCase(Locale.US).matches(".*thunder\\w*[^.]*(tonight|overnight).*"))
+            tRain.thunder = false;   // "with a possible thunderstorm occurring tonight"
+
+        Day n = new Day();
+        n.name = "Tonight";
+        n.date = night;
+        n.night = true;
+        n.w = nw;
+        n.rain = rain;
+        n.emoji = bahEmoji(sky[0], rain, true);
+        if (r.has("min") && !r.isNull("min")) n.temp = r.optInt("min") + "\u00B0";
+        days.add(n);
+
+        Day d = new Day();
+        d.name = weekday(tomorrow);
+        d.date = tomorrow;
+        d.w = tw;
+        d.rain = tRain;
+        d.emoji = bahEmoji(sky.length > 1 ? sky[1] : sky[0], tRain, false);
+        if (r.has("max") && !r.isNull("max")) d.temp = r.optInt("max") + "\u00B0";
+        if (tw != null) {
+            String rest = tw.rest.replaceAll("(?i)\\s*beginning\\b.*$", "").replaceAll(when, "").trim();
+            if (w.length > 1 && nw != null)      // the wind changes during the day: say what it is first
+                d.note = nw.dir + " " + nw.range() + " in the morning" + (rest.isEmpty() ? "" : " · " + rest);
+            else d.note = rest;
+        }
+        days.add(d);
+    }
+
     private void buildDays() {
         JSONObject pub = bah == null ? null : bah.optJSONObject("pub");
         double la = fc != null ? fc.optDouble("lat", Double.NaN) : Double.NaN, lo = fc != null ? fc.optDouble("lon", Double.NaN) : Double.NaN;
@@ -217,7 +259,16 @@ final class Forecast {
             JSONArray regs = pub.optJSONArray("regions");
             for (int i = 0; regs != null && i < regs.length(); i++)
                 if (region.equals(regs.optJSONObject(i).optString("name"))) r = regs.optJSONObject(i);
-            if (r != null) {
+            // Bahamas Met issues at 6 AM (today and tonight) and 6 PM (tonight and tomorrow)
+            java.util.Calendar issuedAt = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Nassau"));
+            issuedAt.setTimeInMillis(bahIssued);
+            boolean evening = bahIssued > 0 && issuedAt.get(java.util.Calendar.HOUR_OF_DAY) >= 12;
+            // after midnight the 6 PM issue still holds: its "tonight" is the night it was issued
+            String night = evening ? String.format(Locale.US, "%04d-%02d-%02d", issuedAt.get(java.util.Calendar.YEAR),
+                    issuedAt.get(java.util.Calendar.MONTH) + 1, issuedAt.get(java.util.Calendar.DAY_OF_MONTH)) : today;
+            String tomorrow = shiftDate(night, 1);
+            if (r != null && evening) eveningDays(r, night, tomorrow);
+            else if (r != null) {
                 String[] w = r.optString("winds").split(",\\s*(?=(?i)becoming|veering|backing)", 2);
                 String[] sky = r.optString("sky").split("(?i),\\s*becoming\\s*", 2);
                 Wind tw = bahWinds(w[0]);
@@ -244,11 +295,12 @@ final class Forecast {
                 if (r.has("min") && !r.isNull("min")) n.temp = r.optInt("min") + "\u00B0";
                 days.add(n);
             }
+            String after = evening ? tomorrow : today;   // the days list starts after what the regions cover
             JSONArray ds = pub.optJSONArray("days");
             for (int i = 0; ds != null && i < ds.length(); i++) {
                 JSONObject x = ds.optJSONObject(i), reg = x.optJSONObject("regions");
                 JSONObject y = reg == null ? null : reg.optJSONObject(region);
-                if (y == null || x.optString("date").compareTo(today) <= 0) continue;
+                if (y == null || x.optString("date").compareTo(after) <= 0) continue;
                 Day d = new Day();
                 d.date = x.optString("date");
                 d.name = weekday(d.date);
@@ -256,7 +308,7 @@ final class Forecast {
                 d.rain = rainOf(y.optString("rain"));
                 d.emoji = bahEmoji(y.optString("sky"), d.rain, false);
                 d.note = d.w != null ? d.w.rest : "";
-                days.add(d);
+                if (d.w != null || d.rain != null) days.add(d);   // a day with nothing for this region is left out
             }
             if (!days.isEmpty()) return;
         }
@@ -437,6 +489,18 @@ final class Forecast {
     /** "Do not venture from port…Near gale warning will be in effect..." -> "Stay in port · near-gale warning" */
     static String advShort(String t) {
         if (t == null || t.trim().isEmpty() || t.trim().matches("(?i)^(none|nil|no advisories)\\.?$")) return null;
+        // the gist, however it's worded: "Stay in port · near-gale warning"
+        List<String> gist = new ArrayList<>();
+        if (t.matches("(?is).*\\b(remain in port|stay in port|venture from port|not venture)\\b.*")) gist.add("Stay in port");
+        Matcher wm = Pattern.compile("(?i)\\b(hurricane|tropical storm|storm|gale|near[- ]gale) (warning|watch)").matcher(t);
+        List<String> seen = new ArrayList<>();
+        while (wm.find()) {
+            String x = (wm.group(1).replaceFirst("(?i)near[- ]gale", "near-gale") + " " + wm.group(2)).toLowerCase(Locale.US);
+            if (!seen.contains(x)) seen.add(x);
+        }
+        if (seen.isEmpty() && t.matches("(?is).*small craft advisory.*")) seen.add("small craft advisory");
+        gist.addAll(seen.subList(0, Math.min(2, seen.size())));
+        if (!seen.isEmpty()) return String.join(" \u00B7 ", gist);
         return t.replaceAll("\\.{2,}|\u2026", ". ").replaceFirst("(?i)Do not venture from port\\.?", "Stay in port \u00B7")
                 .replaceFirst("(?i)near gale", "near-gale").replaceFirst("(?i)will be in effect", "")
                 .replaceAll("\\s+", " ").replaceAll("[.\\s\u00B7]+$", "").replaceAll("\u00B7\\s*\\.", "\u00B7").trim();
