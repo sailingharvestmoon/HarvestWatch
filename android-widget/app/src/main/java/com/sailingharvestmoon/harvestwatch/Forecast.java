@@ -87,6 +87,7 @@ final class Forecast {
         Wind w = new Wind();
         String a = m.group(2) != null ? m.group(2) : m.group(4) != null ? m.group(4) : m.group(5);
         String b = m.group(3) != null ? m.group(3) : m.group(4) != null ? m.group(4) : m.group(5);
+        if (a == null && !m.group(1).toLowerCase(Locale.US).startsWith("light")) return null;   // a direction with no speed isn't a forecast
         w.lo = a == null ? 0 : Integer.parseInt(a);
         w.hi = b == null ? 0 : Integer.parseInt(b);
         String lower = t.toLowerCase(Locale.US);
@@ -215,9 +216,20 @@ final class Forecast {
         String[] rn = rainTxt.split("(?i),\\s*(?=(?:de|in)creasing)", 2);
         String when = "(?i)\\s*(?:tonight|overnight)?\\s*(?:through(?: to)?|until|into)?\\s*(?:early\\s+)?(?:"
                 + "monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\\s+(?:morning|afternoon|evening)?|(?i)\\s*\\b(?:tonight|overnight)\\b";
-        Wind nw = bahWinds(w[0]);
-        Wind tw = w.length > 1 ? bahWinds(w[1].replaceFirst("(?i)^(becoming|veering|backing)\\s+", "")) : nw;
-        if (nw != null) nw.rest = nw.rest.replaceAll(when, "").trim();
+        // two ways it's written: "X tonight. Y on Tuesday, becoming Z late Tuesday night."
+        // or "X tonight through to Monday morning, veering Y beginning Monday afternoon."
+        String[] sent = wTxt.split("\\.\\s+(?=[A-Z])", 2);
+        boolean twoSentences = sent.length > 1 && bahWinds(sent[1]) != null;
+        Wind nw, tw;
+        if (twoSentences) {
+            nw = bahWinds(sent[0]);
+            tw = bahWinds(sent[1]);
+        } else {
+            nw = bahWinds(w[0]);
+            tw = w.length > 1 ? bahWinds(w[1].replaceFirst("(?i)^(becoming|veering|backing)\\s+", "")) : nw;
+        }
+        if (tw == null) tw = nw;
+        if (nw != null) nw.rest = noDays(nw.rest.replaceAll(when, ""));
         Rain rain = rainOf(rn[0]);
         Rain tRain = rn.length > 1 ? rainOf(rn[1]) : rainOf(rn[0]);
         if (rn.length == 1 && tRain != null && rainTxt.toLowerCase(Locale.US).matches(".*thunder\\w*[^.]*(tonight|overnight).*"))
@@ -241,12 +253,26 @@ final class Forecast {
         d.emoji = bahEmoji(sky.length > 1 ? sky[1] : sky[0], tRain, false);
         if (r.has("max") && !r.isNull("max")) d.temp = r.optInt("max") + "\u00B0";
         if (tw != null) {
-            String rest = tw.rest.replaceAll("(?i)\\s*beginning\\b.*$", "").replaceAll(when, "").trim();
-            if (w.length > 1 && nw != null)      // the wind changes during the day: say what it is first
+            String rest = noDays(tw.rest.replaceAll("(?i)\\s*beginning\\b.*$", ""));
+            if (!twoSentences && w.length > 1 && nw != null && tw != nw)   // changes during the day: say what it is first
                 d.note = nw.dir + " " + nw.range() + " in the morning" + (rest.isEmpty() ? "" : " · " + rest);
             else d.note = rest;
         }
         days.add(d);
+    }
+
+    private static final String DAYS = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)";
+
+    /** "on Tuesday, becoming W late Tuesday night" -> "becoming W late at night" */
+    static String noDays(String t) {
+        if (t == null) return "";
+        return t.replaceAll("(?i)\\b(?:on|during)\\s+" + DAYS + "\\b", "")
+                .replaceAll("(?i)\\blate\\s+" + DAYS + "\\s+night\\b", "late at night")
+                .replaceAll("(?i)\\b(by|until|from)\\s+" + DAYS + "\\s+", "$1 ")
+                .replaceAll("(?i)\\b" + DAYS + "\\s+(morning|afternoon|evening|night)\\b", "in the $1")
+                .replaceAll("(?i)\\s*\\b(?:tonight|overnight)\\b", "")
+                .replaceAll("(?i)\\b" + DAYS + "\\b", "")
+                .replaceAll("\\s+", " ").replaceAll("^[,\\s]+|[,.\\s]+$", "").trim();
     }
 
     private void buildDays() {
