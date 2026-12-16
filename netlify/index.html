@@ -512,6 +512,14 @@ table.fc td.td em { position:absolute; left:2px; top:2px; font-size:max(8px, cal
 .bah-warn { background:color-mix(in srgb, var(--warn) 14%, transparent); border-radius:10px; padding:8px 10px; margin:8px 0 2px; font-size:14px; }
 .bah-more { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; }
 .bah-more summary { color:var(--accent); font-weight:600; font-size:14px; cursor:pointer; }
+.mf-break { display:flex; align-items:center; gap:10px; margin:30px 4px 10px; }
+.mf-break span { font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--ink); }
+.mf-break::before, .mf-break::after { content:""; flex:1; height:2px; background:var(--line); border-radius:1px; }
+.mf-break::before { flex:0 0 14px; }
+.mf-break + .section-title { margin-top:4px; }
+.mf-sub { font-size:12.5px; color:var(--muted); line-height:1.5; margin:-4px 4px 8px; }
+.mf-temps { float:right; font-size:13px; font-weight:600; color:var(--ink); text-transform:none; letter-spacing:0; }
+.mf-date { color:var(--muted); font-weight:400; }
 .vg-leg { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 6px; }
 .vg-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 10px 4px 4px; border-radius:999px; background:var(--surface); border:1px solid var(--line); font-size:13px; font-weight:600; }
 .vg-chip.off { opacity:.4; } .vg-chip .mb { width:20px; height:20px; font-size:11px; }
@@ -3241,9 +3249,60 @@ function bahRegionFor(lat, lon) {
   if ((lon < -77 && lat >= 23.5) || lat >= 24.75) return 'Northwest Bahamas';
   return lat >= 22.9 ? 'Central Bahamas' : 'Southeast Bahamas';
 }
+// The island nearest a position, and the Bahamas Met region it's forecast in.
+// Several points along the long islands, so "nearest" follows their shape.
+// Bahamas Met forecasts by region only; the island is named so the crew can
+// see the position was read right.
+const BAH_ISLANDS = [
+  ['Grand Bahama', 'Northern Bahamas', [[26.69, -78.97], [26.53, -78.70], [26.62, -78.35], [26.65, -77.95]]],
+  ['Abaco', 'Northern Bahamas', [[27.24, -78.36], [26.92, -77.79], [26.77, -77.33], [26.67, -77.29], [26.54, -77.06], [26.33, -76.99], [26.02, -77.40], [25.86, -77.19]]],
+  ['Bimini', 'Northern Bahamas', [[25.73, -79.28], [25.55, -79.27]]],
+  ['the Berry Islands', 'Northwest Bahamas', [[25.75, -77.85], [25.55, -77.75], [25.41, -77.90]]],
+  ['New Providence', 'Northwest Bahamas', [[25.06, -77.35], [25.03, -77.50]]],
+  ['Andros', 'Northwest Bahamas', [[25.14, -78.01], [24.73, -77.79], [24.60, -78.20], [24.25, -77.65], [24.15, -77.59], [23.70, -77.70]]],
+  ['Eleuthera', 'Northwest Bahamas', [[25.54, -76.75], [25.50, -76.64], [25.40, -76.79], [25.39, -76.55], [25.34, -76.49], [25.20, -76.24], [24.87, -76.16], [24.62, -76.15]]],
+  ['the Exumas', 'Central Bahamas', [[24.71, -76.82], [24.59, -76.81], [24.40, -76.63], [24.17, -76.44], [23.96, -76.32], [23.86, -76.23], [23.77, -76.10], [23.51, -75.77], [23.43, -75.60]]],
+  ['Cat Island', 'Central Bahamas', [[24.62, -75.67], [24.29, -75.42], [24.15, -75.52], [24.13, -75.35]]],
+  ['Conception Island', 'Central Bahamas', [[23.84, -75.12]]],
+  ['San Salvador', 'Central Bahamas', [[24.05, -74.52]]],
+  ['Rum Cay', 'Central Bahamas', [[23.68, -74.85]]],
+  ['Long Island', 'Central Bahamas', [[23.57, -75.27], [23.33, -75.13], [23.10, -75.00], [22.86, -74.86]]],
+  ['Ragged Island', 'Southeast Bahamas', [[22.60, -75.85], [22.19, -75.73]]],
+  ['Crooked Island', 'Southeast Bahamas', [[22.82, -74.34], [22.79, -74.23]]],
+  ['Acklins', 'Southeast Bahamas', [[22.45, -73.97], [22.20, -74.00]]],
+  ['Mayaguana', 'Southeast Bahamas', [[22.38, -73.00]]],
+  ['Inagua', 'Southeast Bahamas', [[21.10, -73.30], [20.95, -73.67]]]
+];
+const BAH_NEAR_NM = 30;   // farther than this from every island: open water, region by position
+function bahPlace(lat, lon) {
+  let best = null;
+  for (const [name, region, pts] of BAH_ISLANDS) for (const [a, b] of pts) {
+    const nm = haversine(lat, lon, a, b) / 1852;
+    if (!best || nm < best.nm) best = { name, region, nm };
+  }
+  return best && best.nm <= BAH_NEAR_NM ? best : { name: '', region: bahRegionFor(lat, lon), nm: best ? best.nm : null, near: best && best.name };
+}
+// From "Northern and Northwest Bahamas: ...\nCentral Bahamas: ..." the part for
+// one region ("All areas: ..." counts). Text with no region labels is kept whole.
+function bahForRegion(txt, region) {
+  const t = String(txt || '').trim(); if (!t) return '';
+  const word = region.split(' ')[0];
+  const hits = [...t.matchAll(/(?:^|\n|\. )((?:All areas|(?:Northern|Northwest|Central|Southeast)(?:,? (?:and )?(?:Northern|Northwest|Central|Southeast))*(?: Bahamas)?)):\s*/g)];
+  if (!hits.length) return t;
+  const out = [];
+  hits.forEach((h, i) => {
+    if (!/^All/.test(h[1]) && !new RegExp('\\b' + word + '\\b').test(h[1])) return;
+    out.push(t.slice(h.index + h[0].length, i + 1 < hits.length ? hits[i + 1].index + (t[hits[i + 1].index] === '.' ? 1 : 0) : t.length).trim());
+  });
+  return out.join(' ');
+}
 const bahWhen = ms => new Date(ms).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-function bahHtml(B, here, open) {
-  const Mr = B.marine, Pb = B.pub, mine = here ? bahRegionFor(here.lat, here.lon) : '';
+// The Bahamas Met marine forecast card: warnings, the boat's region first (the
+// others folded), then the public forecast for the region, situation and
+// outlook. With no region (the boat isn't in the Bahamas) the marine
+// extended days stay in this card, as there's no 6-day section for a region.
+function bahHtml(B, place) {
+  const Mr = B.marine, Pb = B.pub, mine = place ? place.region : '';
   if (!Mr && !Pb) return '';
   const old = Mr && Mr.issued && Date.now() - Mr.issued > 18 * 3600000;
   const regions = Mr ? [...Mr.regions].sort((a, b) => (b.name === mine) - (a.name === mine)) : [];
@@ -3253,17 +3312,51 @@ function bahHtml(B, here, open) {
   let h = `<div class="card pad mf-zone"><b>Marine forecast for the Bahamas</b><span class="note"${old ? ' style="color:var(--warn)"' : ''}>${Mr && Mr.issued ? `Issued ${bahWhen(Mr.issued)} (${ago(Mr.issued)})` : 'Issue time not given'}${Mr && Mr.next ? ` · next due ${esc(Mr.next)}` : ''}${old ? ' · the department hasn’t posted a newer one' : ''}</span>`;
   for (const a of B.alerts || []) h += `<div class="bah-alert"><b>${esc(a.title || 'Alert')}</b>${a.text ? ' ' + esc(a.text) : ''}</div>`;
   for (const w of (Mr && Mr.warnings) || []) h += `<div class="bah-warn">${esc(w)}</div>`;
-  h += (open ? regions : regions.slice(0, 1)).map(reg).join('');
-  if (!open && regions.length > 1) h += `<details class="bah-more"><summary>The other ${regions.length - 1} regions</summary>${regions.slice(1).map(reg).join('')}</details>`;
-  if (Mr && Mr.days && Mr.days.length) h += Mr.days.map(d => `<div class="mf-p"><h4>${esc(new Date(d.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' }))}${d.summary ? ' · ' + esc(d.summary) : ''}</h4>`
+  h += regions.slice(0, 1).map(reg).join('');
+  if (regions.length > 1) h += `<details class="bah-more"><summary>The other ${regions.length - 1} regions</summary>${regions.slice(1).map(reg).join('')}</details>`;
+  if (pubR) h += `<div class="mf-p"><h4>Public forecast · ${esc(pubR.name)}</h4><p>${esc([pubR.sky, pubR.rain, pubR.winds].filter(Boolean).join(' '))}${pubR.max ? ` ${pubR.min ? pubR.min + '–' : ''}${pubR.max}°F.` : ''}</p>`
+    + `<small class="note">Issued ${Pb.issued ? bahWhen(Pb.issued) : '—'}</small></div>`;
+  if (!mine && Mr && Mr.days && Mr.days.length) h += Mr.days.map(d => `<div class="mf-p"><h4>${esc(new Date(d.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' }))}${d.summary ? ' · ' + esc(d.summary) : ''}</h4>`
     + (d.advisory ? `<p><b>Advisory:</b> ${esc(d.advisory)}</p>` : '') + (d.winds ? `<p><b>Winds:</b> ${esc(d.winds).replace(/\n/g, '<br>')}</p>` : '')
     + (d.seas ? `<p><b>Seas:</b> ${esc(d.seas).replace(/\n/g, '<br>')}</p>` : '') + (d.weather ? `<p><b>Weather:</b> ${esc(d.weather)}</p>` : '') + '</div>').join('');
   if (Mr && Mr.situation) h += `<div class="mf-p"><h4>Situation</h4><p>${esc(Mr.situation)}</p></div>`;
   if (Mr && Mr.outlook) h += `<div class="mf-p"><h4>Outlook</h4><p>${esc(Mr.outlook)}</p></div>`;
   if (Mr && Mr.tropical) h += `<div class="mf-p"><h4>Tropics</h4><p>${esc(Mr.tropical)}</p></div>`;
-  if (pubR) h += `<div class="mf-p"><h4>Public forecast · ${esc(pubR.name)}</h4><p>${esc([pubR.sky, pubR.rain, pubR.winds].filter(Boolean).join(' '))}${pubR.max ? ` ${pubR.min ? pubR.min + '–' : ''}${pubR.max}°F.` : ''}</p>`
-    + `<small class="note">Issued ${Pb.issued ? bahWhen(Pb.issued) : '—'}</small></div>`;
   return h + `<p class="note" style="margin-top:10px">From the Bahamas Department of Meteorology (<a href="https://met.gov.bs/forecasts" target="_blank" rel="noopener">met.gov.bs</a>), checked hourly (fetched ${ago(B.at)}).</p></div>`;
+}
+// The 6-day forecast for the region the boat (or forecast spot) is in: the
+// public forecast's extended days, with the marine extended forecast's
+// advisory and seas for the days it covers (usually the first two). Titled
+// with the island nearest, as a check on the position.
+function bahDaysHtml(B, place, who) {
+  const Mr = B.marine, Pb = B.pub, mine = place.region;
+  const mdays = Object.fromEntries(((Mr && Mr.days) || []).map(d => [d.date, d]));
+  const pdays = ((Pb && Pb.days) || []).filter(d => d.regions && d.regions[mine]);
+  // No public extended forecast: the marine one's days, cut to the region.
+  const days = pdays.length ? pdays : Object.values(mdays).map(d => ({ date: d.date, marineOnly: true }));
+  if (!days.length) return '';
+  const where = place.name || mine;
+  const regionNames = { 'Northern Bahamas': 'Grand Bahama, Abaco and Bimini', 'Northwest Bahamas': 'Andros, New Providence, the Berry Islands and Eleuthera',
+    'Central Bahamas': 'the Exumas, Cat Island, Long Island and San Salvador', 'Southeast Bahamas': 'Inagua, Acklins, Crooked Island, Mayaguana and Ragged Island' };
+  const at = place.name ? `${who} is off <b>${esc(place.name)}</b>.`
+    : `${who} is in open water${place.near ? `, ${Math.round(place.nm)} nm from ${esc(place.near)}` : ''}.`;
+  let h = `<div class="mf-break"><span>${days.length}-day forecast · ${esc(where)}</span></div>`
+    + `<div class="mf-sub">${at} Bahamas Met forecasts by region, so this is the <b>${esc(mine)}</b> forecast, the same for ${esc(regionNames[mine] || 'the whole region')}.</div>`;
+  const tm = d => d.temps && d.temps.max && d.temps.min ? `${d.temps.min.lo}–${d.temps.max.hi}°F` : '';
+  const anyT = days.some(tm);
+  h += `<div class="card pad mf-zone"><b>Extended forecast</b><span class="note">${pdays.length ? `Issued ${Pb.issued ? bahWhen(Pb.issued) : '—'}` : `From the marine forecast, issued ${Mr.issued ? bahWhen(Mr.issued) : '—'}`}${anyT ? ' · temperatures are for all of the Bahamas' : ''}</span>`;
+  for (const d of days) {
+    const r = d.marineOnly ? null : d.regions[mine], md = mdays[d.date], dt = new Date(d.date + 'T12:00');
+    const sky = r && r.sky && !/^no data/i.test(r.sky) ? r.sky : '';
+    const winds = r ? r.winds : md && bahForRegion(md.winds, mine), seas = md && bahForRegion(md.seas, mine);
+    const wx = r ? [sky, r.rain].filter(Boolean).join(' ') : md && bahForRegion(md.weather, mine);
+    h += `<div class="mf-p"><h4>${esc(dt.toLocaleDateString('en-US', { weekday: 'long' }))} <span class="mf-date">${esc(dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</span>`
+      + (tm(d) ? `<span class="mf-temps">${tm(d)}</span>` : '') + '</h4>'
+      + (md && md.advisory ? `<p><b>Advisory:</b> ${esc(md.advisory)}</p>` : '')
+      + (winds ? `<p><b>Winds:</b> ${esc(winds)}</p>` : '') + (seas ? `<p><b>Seas:</b> ${esc(seas)}</p>` : '')
+      + (wx ? `<p><b>Weather:</b> ${esc(wx)}</p>` : '') + '</div>';
+  }
+  return h + '</div>';
 }
 // When an NWS forecast was issued: "1114 AM EDT Tue Apr 5 2022" (text) or ISO -> ms, null if neither.
 function nwsMs(s) {
@@ -3292,9 +3385,14 @@ function paintMarine() {
   const M = BR.m, B = BR.bah;
   if (!BR.atM) { el.innerHTML = '<p class="note" style="padding:16px 4px">Loading…</p>'; return; }
   const tg = forecastTarget(), bp = fcPosition(), here = tg && inBahamas(tg.lat, tg.lon) ? tg : bp && inBahamas(bp.lat, bp.lon) ? bp : null;
-  const bah = B ? `<div class="section-title">Bahamas Met${here ? ' · ' + bahRegionFor(here.lat, here.lon) : ''}</div>` + bahHtml(B, here, false) : '';
-  if (!M || !M.zones || !M.zones.length) { el.innerHTML = (here ? bah : '') + '<div class="card pad"><p class="note">No NWS marine forecast yet. The weather worker fetches the forecast for the boat\'s marine zone every 3 hours.</p></div>' + (here ? '' : bah); return; }
-  el.innerHTML = (here ? bah : '') + M.zones.map(mfZone).join('')
+  const place = here ? bahPlace(here.lat, here.lon) : null;
+  const who = here && here === tg && tg.name ? `The forecast spot (${esc(tg.name)})` : 'The boat';
+  // In the Bahamas: Bahamas Met, then its 6-day forecast, then NOAA. Elsewhere NOAA comes first.
+  const bah = B ? `<div class="section-title">Bahamas Met${place ? ' · ' + (place.name ? esc(place.name) + ' · ' : '') + esc(place.region) : ''}</div>` + bahHtml(B, place)
+    + (place ? bahDaysHtml(B, place, who) : '') : '';
+  const noaaHead = here && B ? '<div class="mf-break"><span>NOAA · National Weather Service</span></div>' : '';
+  if (!M || !M.zones || !M.zones.length) { el.innerHTML = (here ? bah + noaaHead : '') + '<div class="card pad"><p class="note">No NWS marine forecast yet. The weather worker fetches the forecast for the boat\'s marine zone every 3 hours.</p></div>' + (here ? '' : bah); return; }
+  el.innerHTML = (here ? bah + noaaHead : '') + M.zones.map(mfZone).join('')
     + `<p class="note" style="margin:10px 4px 0">The official forecast for the marine zone the boat is in, checked every 3 hours (fetched ${ago(M.at)}). It is what NOAA broadcasts on VHF and NAVTEX.</p>`
     + (here ? '' : bah);
 }
