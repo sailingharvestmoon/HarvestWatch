@@ -7,7 +7,7 @@ checked against the instrument. It only records: it changes nothing the app,
 the anchor guard or the cabin display does.
 
 It opens its OWN read-only connection to the Vesper (several readers are fine,
-as sensors.py and guard.py already do) and writes, in ~/windlog/data:
+as sensors.py and guard.py already do) and writes, in /var/lib/windlog:
 
   raw-<day>.csv        every wind sentence exactly as received, with the time
                        (plus heading and paddlewheel sentences). Pi only;
@@ -40,7 +40,8 @@ Environment (windlog.service):
   XB_HOST / XB_PORT   the Vesper      (192.168.1.167 / 39150)
   PROJECT_ID          Firebase project (harvest-moon-watch)
   VESSEL_ID           (harvest-moon)
-  WINDLOG_DIR         where the files go (~/windlog/data)
+  WINDLOG_DIR         where the files go (/var/lib/windlog, which the service's
+                      StateDirectory= makes; ~/windlog-data when run by hand)
   KEEP_DAYS           (30)
 
 Standard library only.
@@ -64,7 +65,7 @@ XB_HOST     = os.environ.get("XB_HOST", "192.168.1.167")
 XB_PORT     = int(os.environ.get("XB_PORT", "39150"))
 PROJECT_ID  = os.environ.get("PROJECT_ID", "harvest-moon-watch").strip()
 VESSEL_ID   = os.environ.get("VESSEL_ID", "harvest-moon").strip()
-DATA_DIR    = os.environ.get("WINDLOG_DIR", os.path.expanduser("~/windlog/data"))
+DATA_DIR    = os.environ.get("WINDLOG_DIR", os.path.expanduser("~/windlog-data"))
 KEEP_DAYS   = int(os.environ.get("KEEP_DAYS", "30"))
 STALL_SEC   = 90          # no NMEA for this long => reconnect (as sensors.py)
 FRESH_SEC   = 45          # paddlewheel / GPS speed older than this is ignored (as sensors.py)
@@ -143,7 +144,14 @@ class Recorder:
 
     def __init__(self, data_dir, now=None):
         self.dir = data_dir
-        os.makedirs(self.dir, exist_ok=True)
+        try:
+            os.makedirs(self.dir, exist_ok=True)
+            t = os.path.join(self.dir, ".write-test")
+            open(t, "w").close(); os.remove(t)
+        except OSError as e:
+            log(f"windlog: can't write in {self.dir}: {e}. The service needs "
+                "StateDirectory=windlog and WINDLOG_DIR=/var/lib/windlog.")
+            raise
         self.started = now if now is not None else time.time()
         self.hist = deque()                 # (t, true kn) for the last ~62 min
         self.stw = self.sog = self.hdg = None   # (value, t)
