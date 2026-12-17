@@ -62,6 +62,7 @@ final class Store {
                 String body = jobs.get(i).get(25, TimeUnit.SECONDS);
                 if (body != null && new JSONObject(body).has("fields")) {
                     ed.putString("doc_" + DOCS[i][0], body);
+                    if ("now".equals(DOCS[i][0])) keepTides(ed, body);
                     ok++;
                 } else if (err == null) err = DOCS[i][1] + ": no data";
             } catch (Exception e) {
@@ -175,6 +176,35 @@ final class Store {
 
     static void setPage(Context c, int id, int page) {
         prefs(c).edit().putInt("page_" + id, page).apply();
+    }
+
+    /**
+     * The nearest station's week of highs and lows, kept from the last copy that had them: the
+     * weather worker rewrites the boat's document whole, so one failed NOAA call leaves it without.
+     */
+    private static void keepTides(SharedPreferences.Editor ed, String body) {
+        try {
+            JSONObject now = new JSONObject(body).optJSONObject("fields");
+            if (now == null) return;
+            String ev = str(now, "tideEvents");
+            if (ev == null || ev.length() < 5) return;
+            ed.putString("tide_events", ev).putString("tide_station", str(now, "tideStation"))
+                    .putFloat("tide_nm", (float) num(now, "tideStationNm")).putLong("tide_at", System.currentTimeMillis());
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** {events json, station, nm}: from the boat's document, or the copy kept within the last 2 days. */
+    static String[] nearTides(Context c, JSONObject now) {
+        String ev = now == null ? null : str(now, "tideEvents");
+        if (ev != null && ev.length() >= 5) {
+            double nm = num(now, "tideStationNm");
+            return new String[]{ev, str(now, "tideStation"), Double.isNaN(nm) ? "" : String.valueOf(nm)};
+        }
+        SharedPreferences p = prefs(c);
+        if (System.currentTimeMillis() - p.getLong("tide_at", 0) > 2 * 86400_000L) return null;
+        float nm = p.getFloat("tide_nm", Float.NaN);
+        return new String[]{p.getString("tide_events", null), p.getString("tide_station", null), Float.isNaN(nm) ? "" : String.valueOf(nm)};
     }
 
     /** What went wrong, readable: the root cause's type and message. */

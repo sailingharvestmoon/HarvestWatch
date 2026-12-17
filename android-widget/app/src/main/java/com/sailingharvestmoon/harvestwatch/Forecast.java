@@ -613,6 +613,26 @@ final class Forecast {
         return out;
     }
 
+    /** The next highs and lows from the worker's tideEvents: [[ms, ft, "H"|"L"], ...] -> {"H", "7:26p", "0.3"} */
+    static List<String[]> tideEvents(String json, String tz) {
+        List<String[]> out = new ArrayList<>();
+        if (json == null) return out;
+        SimpleDateFormat f = new SimpleDateFormat("h:mma", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone(tz == null ? "America/Nassau" : tz));
+        long now = System.currentTimeMillis();
+        try {
+            JSONArray a = new JSONArray(json);
+            for (int i = 0; i < a.length(); i++) {
+                JSONArray e = a.optJSONArray(i);
+                if (e == null || e.length() < 3 || e.optLong(0) < now - 30 * 60000L) continue;
+                out.add(new String[]{e.optString(2), f.format(new Date(e.optLong(0))).toLowerCase(Locale.US).replace("m", ""),
+                        String.valueOf(Math.round(e.optDouble(1) * 10) / 10.0)});
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     /** Nassau's next highs and lows, from NOAA's predictions kept by Store: {"t":[ms...],"v":[ft...],"k":["H"|"L"...]} */
     List<String[]> nassauTides(String tz) {
         List<String[]> out = new ArrayList<>();

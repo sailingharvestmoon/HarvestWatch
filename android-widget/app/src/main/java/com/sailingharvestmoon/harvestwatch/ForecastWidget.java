@@ -385,14 +385,16 @@ public class ForecastWidget extends AppWidgetProvider {
         }
 
         // tides
-        List<String[]> near = Forecast.nearTides(x.now == null ? null : Store.str(x.now, "tides"));
+        String[] kept = Store.nearTides(c, x.now);      // the boat's document, or the last copy that had tides
+        List<String[]> near = kept == null ? new ArrayList<>() : Forecast.tideEvents(kept[0], x.tz);
+        if (near.isEmpty()) near = Forecast.nearTides(x.now == null ? null : Store.str(x.now, "tides"));
         List<String[]> nas = x.f.nassauTides(x.tz);
         if (!near.isEmpty() || !nas.isEmpty()) {
             v.addView(pg, new RemoteViews(c.getPackageName(), R.layout.w_divider));     // seas above, tides below
             v.addView(pg, sec(c, "🌗 Tides"));
             if (!near.isEmpty()) {
-                String st = Store.str(x.now, "tideStation");
-                double nm = Store.num(x.now, "tideStationNm");
+                String st = kept != null && !empty(kept[1]) ? kept[1] : Store.str(x.now, "tideStation");
+                double nm = kept != null && !empty(kept[2]) ? Double.parseDouble(kept[2]) : Store.num(x.now, "tideStationNm");
                 v.addView(pg, tideRow(x, empty(st) ? "Nearest" : st.replace(", west coast", " W").replace(", east coast", " E"),
                         "nearest" + (Double.isNaN(nm) ? "" : " · " + Math.round(nm) + " nm"), near));
             }
