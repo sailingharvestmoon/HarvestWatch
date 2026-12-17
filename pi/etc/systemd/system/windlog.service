@@ -1,0 +1,25 @@
+[Unit]
+Description=Harvest Moon wind recorder (every Vesper wind reading -> CSV, to check the app's gust)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=XB_HOST=192.168.1.167
+Environment=XB_PORT=39150
+Environment=PROJECT_ID=harvest-moon-watch
+Environment=VESSEL_ID=harvest-moon
+Environment=KEEP_DAYS=30
+Environment=WINDLOG_DIR=/home/harvestmoon/windlog/data
+# Only reads the Vesper, writes files in its own folder and sends them up:
+# runs as the normal user, and the lowest priority, so it can't slow the
+# anchor guard or the sensors.
+User=harvestmoon
+Nice=10
+WorkingDirectory=/home/harvestmoon/windlog
+ExecStart=/usr/bin/python3 /home/harvestmoon/windlog/windlog.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
