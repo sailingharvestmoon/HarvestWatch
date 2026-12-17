@@ -1008,17 +1008,34 @@ function tideHeightAt(rows, t) {
   }
   return prev ? prev.v : next ? next.v : null;
 }
-async function tides(lat, lon, station, tz) {
+// prev: an async function giving the last saved document's tide fields. It's only
+// called when NOAA fails, so an ordinary run reads nothing extra.
+async function tides(lat, lon, station, tz, prev) {
   const out = {};
   if (!station) return out;
   out.tideStation = station.name; out.tideStationId = String(station.id);
   out.tideStationNm = Math.round(havKm(lat, lon, station.lat, station.lng) / 1.852 * 10) / 10;
   const y = new Date(Date.now() - 86400000), begin = y.toISOString().slice(0, 10).replace(/-/g, '');
-  const j = await getJson(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&datum=MLLW&interval=hilo`
-    + `&units=english&time_zone=gmt&format=json&begin_date=${begin}&range=216&station=${station.id}`, null, 1);
-  const rows = (j.predictions || []).map(p => ({ t: Date.parse(p.t.replace(' ', 'T') + ':00Z'), v: parseFloat(p.v), k: p.type }))
-    .filter(r => isFinite(r.t) && isFinite(r.v)).sort((a, b) => a.t - b.t);
+  let rows = [];
+  try {
+    const j = await getJson(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&datum=MLLW&interval=hilo`
+      + `&units=english&time_zone=gmt&format=json&begin_date=${begin}&range=216&station=${station.id}`, null, 1);
+    rows = (j.predictions || []).map(p => ({ t: Date.parse(p.t.replace(' ', 'T') + ':00Z'), v: parseFloat(p.v), k: p.type }))
+      .filter(r => isFinite(r.t) && isFinite(r.v)).sort((a, b) => a.t - b.t);
+  } catch (err) { console.log('tide predictions failed:', String(err)); }
   const now = Date.now();
+  // NOAA failed or sent nothing: this run rewrites the whole document, so rather than
+  // drop the tides, carry on from the last saved week of highs and lows for this station.
+  if (!rows.some(r => r.t >= now) && prev) {
+    try {
+      const p = await prev();
+      if (p && str(p.tideStationId) === String(station.id)) {
+        const kept = JSON.parse(str(p.tideEvents) || '[]').map(([t, v, k]) => ({ t, v, k }))
+          .filter(r => isFinite(r.t) && isFinite(r.v));
+        if (kept.some(r => r.t >= now)) { rows = kept; out.tidesKept = true; console.log('tides: kept the last saved week'); }
+      }
+    } catch (err) { console.log('tides: reading the last copy failed:', String(err)); }
+  }
   out.tides = rows.filter(r => r.t >= now - 30 * 60000).slice(0, 4)
     .map(r => `${r.k === 'H' ? 'HIGH' : 'low'} ${hm(r.t, tz, true)} ${Math.round(r.v * 10) / 10}ft`).join(' / ');
   // A week of highs and lows (from the one before now) for the forecast table's tide curve:
@@ -1101,7 +1118,8 @@ async function jobNow(e, st) {
     try { d = Object.assign(await omCurrent(lat, lon), d.city ? { city: d.city, state: d.state } : {}); } catch (err) { console.log('open-meteo current failed:', String(err)); }
   }
   const tz = d.tzName || nwsTz || 'America/New_York';
-  try { Object.assign(d, await tides(lat, lon, station, tz)); } catch (err) { console.log('tides failed:', String(err)); }
+  const prevTides = () => fsGet(e, `weather/${e.VESSEL_ID}`, ['tideStationId', 'tideEvents']);
+  try { Object.assign(d, await tides(lat, lon, station, tz, prevTides)); } catch (err) { console.log('tides failed:', String(err)); }
   [d.sunrise, d.sunset] = sunTimes(lat, lon, tz);
   d.moon = moonPhase();
   // A different barometer (another NWS station, or Open-Meteo): start the
