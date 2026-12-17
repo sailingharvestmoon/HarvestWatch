@@ -10,12 +10,16 @@ Environment=XB_PORT=39150
 Environment=PROJECT_ID=harvest-moon-watch
 Environment=VESSEL_ID=harvest-moon
 Environment=KEEP_DAYS=30
-Environment=WINDLOG_DIR=/home/harvestmoon/windlog/data
-# Only reads the Vesper, writes files in its own folder and sends them up:
-# runs as the normal user, and the lowest priority, so it can't slow the
-# anchor guard or the sensors.
+Environment=WINDLOG_DIR=/var/lib/windlog
+# Only reads the Vesper, writes its files and sends them up: runs as the
+# normal user, and the lowest priority, so it can't slow the anchor guard or
+# the sensors.
 User=harvestmoon
 Nice=10
+# The files go in /var/lib/windlog, which systemd makes and gives to the user
+# above. Not in ~/windlog: the Pi's updater makes new folders there owned by
+# root, so the recorder couldn't write in it and kept stopping.
+StateDirectory=windlog
 WorkingDirectory=/home/harvestmoon/windlog
 ExecStart=/usr/bin/python3 /home/harvestmoon/windlog/windlog.py
 Restart=always
