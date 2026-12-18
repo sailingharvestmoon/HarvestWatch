@@ -780,6 +780,10 @@ body.full-wx .alarm-banner { top:env(safe-area-inset-top); }
 .loc-row .tick { color:var(--ok); font-weight:800; }
 
 /* toast */
+.wl-link { display:block; margin-top:6px; font-size:12px; font-weight:600; opacity:.85; }
+.wl-card { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:4px 0 10px; font-size:14px; line-height:1.45; }
+.wl-card.ok { border-color:#2c8a5c; } .wl-card.bad { border-color:var(--warn); }
+.wl-list { font-size:13px; line-height:1.5; margin:4px 2px 8px; }
 .toast { position:fixed; left:50%; top:calc(70px + env(safe-area-inset-top)); transform:translateX(-50%) translateY(-12px); opacity:0; z-index:1000; width:max-content; background:var(--ink); color:var(--bg); padding:10px 16px; border-radius:10px; font-size:13.5px; font-weight:600; transition:.25s; pointer-events:none; max-width:90vw; text-align:center; }   /* above every sheet (they go up to 960), so a message from one isn't hidden behind it */
 .toast.show { opacity:1; transform:translateX(-50%); pointer-events:auto; }   /* takes the tap that closes it, so nothing under it is hit */
 
@@ -1002,7 +1006,7 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
       <div class="tiles">
         <div class="tile teal"><small>True wind</small><b id="iTws">--</b><span id="iTwd">—</span></div>
         <div class="tile teal"><small>Apparent</small><b id="iAws">--</b><span id="iAwa">—</span></div>
-        <div class="tile teal" style="grid-column:1/-1"><small>Peak gust · last 60 min</small><b id="iGust">--</b><span id="iGustSub">&nbsp;</span></div>
+        <div class="tile teal" style="grid-column:1/-1;cursor:pointer" role="button" onclick="openWindLog()"><small>Peak gust · last 60 min</small><b id="iGust">--</b><span id="iGustSub">&nbsp;</span><span class="wl-link">Wind log: check it against the Vesper ›</span></div>
       </div>
       <div class="section-title">Water &amp; motion</div>
       <div class="tiles">
@@ -1343,6 +1347,12 @@ table.px-grid.px-wide th:not(.fc-lab), table.px-grid.px-wide td { min-width:52px
   <div class="grab"></div>
   <div class="sheet-head"><b>Table settings</b><button class="x-btn" onclick="$('fcSet').classList.remove('open')" aria-label="Close">✕</button></div>
   <div class="sheet-body" id="fcSetBody"></div>
+</div>
+
+<div class="sheet loc-sheet" id="wlSet">
+  <div class="grab"></div>
+  <div class="sheet-head"><b>Wind log</b><button class="x-btn" onclick="$('wlSet').classList.remove('open')" aria-label="Close">✕</button></div>
+  <div class="sheet-body" id="wlBody"></div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -2644,6 +2654,102 @@ function paintInstruments() {
   const off = !up || (Date.now() - up) > 150000;
   $('telStale').classList.toggle('show', !!up && off);
   $('telAge').textContent = up ? `Updated ${ago(up)}` : 'No data from the boat yet.';
+}
+
+// ═══ WIND LOG: every reading from the Vesper, to check the gust ═══
+// windlog.py on the Pi records every wind sentence the Vesper sends and, each
+// minute, compares the gust this app shows (telemetry gustKn, from sensors.py)
+// with the highest single reading in the same hour. One document per hour:
+// windlog/<vessel>-<day>-<hour> with the minute rows (min), the second rows
+// (sec), the column headers and the recorder's status.
+const WL = { day: '', docs: {}, busy: false };
+const wlYmd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const wlId = (day, h) => `${VESSEL}-${day}-${String(h).padStart(2, '0')}`;
+async function wlGet(day, h, fields) {
+  try {
+    const r = await fetch(`${FSB}/windlog/${wlId(day, h)}?` + fields.map(f => 'mask.fieldPaths=' + f).join('&'), { cache: 'no-store' });
+    return r.ok ? (await r.json()).fields || {} : null;
+  } catch (e) { return null; }
+}
+// A day's 24 hours (only the fields asked for), in order; missing hours left out.
+async function wlDayDocs(day, fields) {
+  const hrs = await Promise.all([...Array(24).keys()].map(h => wlGet(day, h, fields)));
+  return hrs.filter(Boolean);
+}
+const wlRows = (docs, k) => docs.flatMap(d => str(d[k]) ? str(d[k]).split('\n') : []);
+function wlParse(header, row) { const h = header.split(','), c = row.split(','); return Object.fromEntries(h.map((k, i) => [k, c[i] || ''])); }
+function openWindLog() {
+  WL.day = WL.day || wlYmd(new Date());
+  $('wlSet').classList.add('open');
+  wlLoad();
+}
+async function wlLoad() {
+  WL.busy = true; paintWindLog();
+  WL.docs = { day: WL.day, list: await wlDayDocs(WL.day, ['min', 'minHeader', 'updatedAt', 'lastReadingAt', 'readingsPerSec', 'startedAt', 'rejectedSinceStart']) };
+  if (WL.day === wlYmd(new Date()) && !WL.docs.list.length) {     // just after midnight: yesterday's last hour says how it's doing
+    const y = new Date(Date.now() - 86400e3);
+    const d = await wlGet(wlYmd(y), 23, ['updatedAt', 'lastReadingAt', 'readingsPerSec', 'startedAt']);
+    if (d) WL.docs.status = d;
+  }
+  WL.busy = false; paintWindLog();
+}
+function wlSetDay(v) { if (!v) return; WL.day = v; wlLoad(); }
+const wlTime = s => { const d = new Date(s.replace(' ', 'T')); return isNaN(d) ? s : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+const wlClock = s => { if (!s) return ''; const [h, m, x] = s.split(':').map(Number); const d = new Date(); d.setHours(h, m, x || 0); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); };
+function wlSentence(r) {
+  const c = r.check || '';
+  if (c === 'app not updating') return { cls: '', t: `At ${wlTime(r.time)} the app's gust wasn't updating (the Pi's sensors program wasn't sending), so there was nothing to check.` };
+  if (c.startsWith('recorder started')) return { cls: '', t: `The recorder started at ${wlClock(c.split(' ')[2])}. Checking starts once it has heard a full hour.` };
+  if (c.startsWith('no readings')) return { cls: '', t: `No readings recorded in the hour before ${wlTime(r.time)}.` };
+  const app = `At ${wlTime(r.time)} the app showed a gust of <b>${r.app_gust_kn} kn</b>${r.app_gust_time ? `, from ${wlClock(r.app_gust_time)}` : ''}.`;
+  const at = r.vesper_at_that_time_kn ? ` At that moment the Vesper sent <b>${r.vesper_at_that_time_kn} kn</b>.` : '';
+  const hi = ` The Vesper's highest single reading in that hour: <b>${r.vesper_highest_hour_kn} kn</b> at ${wlClock(r.vesper_highest_hour_time)}.`;
+  if (c === 'same') return { cls: 'ok', t: `✓ ${app}${at}${hi} They match.` };
+  if (c.startsWith('same')) return { cls: 'ok', t: `✓ ${app}${at}${hi} That was a lone reading the app ignores as a glitch (over 12 kn above the readings either side); without it, <b>${r.vesper_highest_no_spikes_kn} kn</b>, which matches.` };
+  const d = /^app (higher|lower) by ([\d.]+)/.exec(c);
+  return { cls: 'bad', t: `⚠ ${app}${at}${hi} Without lone glitches: ${r.vesper_highest_no_spikes_kn || '–'} kn. <b>${d ? `The app's gust is ${d[2]} kn ${d[1]}.` : esc(c)}</b>` };
+}
+function paintWindLog() {
+  const el = $('wlBody'); if (!el) return;
+  const today = wlYmd(new Date()), min = wlYmd(new Date(Date.now() - 30 * 86400e3));
+  const list = (WL.docs.day === WL.day && WL.docs.list) || [];
+  const head = list.map(d => str(d.minHeader)).find(Boolean) || '';
+  const rows = head ? wlRows(list, 'min').filter(Boolean).map(r => wlParse(head, r)) : [];
+  const last = list.length ? list[list.length - 1] : WL.docs.status;
+  let h = `<p class="note" style="margin:0 4px 10px">The Pi records every wind reading the Vesper sends and, each minute, checks the gust shown here against them. Kept for 30 days.</p>`;
+  if (WL.busy) h += `<p class="note" style="margin:0 4px 10px">Reading…</p>`;
+  else if (WL.day === today) {
+    const lr = last && num(last.lastReadingAt), rate = last && num(last.readingsPerSec);
+    h += `<p class="note" style="margin:0 4px 10px">${!last ? "Nothing from the recorder yet today. The Pi starts it within 5 minutes of the update that adds it."
+      : lr && Date.now() - lr < 10 * 60e3 ? `Recording: last reading ${ago(lr)}, about ${rate >= 1.5 ? Math.round(rate) + ' readings' : 'one reading'} a second.`
+      : `No readings since ${lr ? ago(lr) : 'it started'}: the Vesper, or the Pi's Wi-Fi, may be off.`}</p>`;
+  }
+  const checked = rows.filter(r => /^(same|app (higher|lower))/.test(r.check));
+  const diff = rows.filter(r => /^app (higher|lower)/.test(r.check));
+  const latest = [...rows].reverse().find(r => r.check);
+  if (latest) { const s = wlSentence(latest); h += `<div class="section-title">${WL.day === today ? 'Latest check' : 'Last check that day'}</div><div class="wl-card ${s.cls}">${s.t}</div>`; }
+  if (rows.length) {
+    h += `<div class="section-title">${WL.day === today ? 'Today so far' : 'That day'}</div><p class="wl-list">${checked.length} minute${checked.length === 1 ? '' : 's'} checked: `
+      + (diff.length ? `<b style="color:var(--warn)">${diff.length} differed</b>.` : checked.length ? '<b style="color:#2c8a5c">every one matched</b>.' : 'none yet.')
+      + (diff.length ? '<br>' + diff.slice(0, 12).map(r => `${wlTime(r.time)}: app ${r.app_gust_kn} kn, Vesper ${r.vesper_highest_no_spikes_kn || r.vesper_highest_hour_kn} kn (${esc(r.check)})`).join('<br>') + (diff.length > 12 ? `<br>…and ${diff.length - 12} more in the download.` : '') : '')
+      + '</p>';
+  } else if (!WL.busy) h += `<p class="note" style="margin:0 4px 10px">No recording for ${WL.day === today ? 'today yet' : 'that day'}.</p>`;
+  h += `<div class="section-title">Spreadsheets</div>
+    <div class="row" style="gap:10px;align-items:center"><div class="txt"><b>Day</b></div><input type="date" id="wlDate" value="${WL.day}" min="${min}" max="${today}" onchange="wlSetDay(this.value)" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)"></div>
+    <div class="btn-row"><button class="btn" onclick="wlDownload('min')">⬇ Minute by minute</button><button class="btn" onclick="wlDownload('sec')">⬇ Second by second</button></div>
+    <p class="note" style="margin:6px 4px 0">CSV files for Numbers, Excel or Google Sheets. <b>Minute by minute</b>: <i>app_gust_kn</i> is the gust shown here, <i>vesper_highest_hour_kn</i> the Vesper's highest single reading in the hour before, <i>check</i> whether they agree. <b>Second by second</b>: each second's highest and average true wind and the Vesper's apparent wind. True wind is worked out as for the gust (at anchor it's the apparent wind). Every reading as received stays on the Pi, in ~/windlog/data.</p>`;
+  el.innerHTML = h;
+}
+async function wlDownload(kind) {
+  const day = WL.day;
+  toast('Getting the ' + (kind === 'min' ? 'minutes' : 'seconds') + ' for ' + day + '…', 20000);
+  const docs = await wlDayDocs(day, [kind, kind + 'Header']);
+  const head = docs.map(d => str(d[kind + 'Header'])).find(Boolean);
+  const rows = wlRows(docs, kind).filter(Boolean);
+  if (!head || !rows.length) { toast(`Nothing recorded on ${day}${navigator.onLine === false ? ' (or no internet)' : ''}.`, 5000); return; }
+  toast(`${rows.length.toLocaleString()} rows`, 2500);
+  const csv = '\ufeff' + [head, ...rows].join('\r\n') + '\r\n';
+  lbShare(new File([csv], `harvest-moon-wind-${day}-${kind === 'min' ? 'minutes' : 'seconds'}.csv`, { type: 'text/csv' }), 'Harvest Moon wind log ' + day);
 }
 
 // ═══ WEATHER ═══════════════════════════════════════════════════════

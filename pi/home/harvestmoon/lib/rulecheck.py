@@ -53,7 +53,7 @@ def read(doc):
         return f"no answer ({e})"
 
 
-EXPECTED = ["pi-sensors", "pi-guard", "pi-camera", "cloud-anchor", "cloud-weather", "app"]
+EXPECTED = ["pi-sensors", "pi-guard", "pi-camera", "pi-windlog", "cloud-anchor", "cloud-weather", "app"]
 
 
 def status():
