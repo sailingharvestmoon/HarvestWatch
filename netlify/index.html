@@ -2737,7 +2737,7 @@ function paintWindLog() {
   h += `<div class="section-title">Spreadsheets</div>
     <div class="row" style="gap:10px;align-items:center"><div class="txt"><b>Day</b></div><input type="date" id="wlDate" value="${WL.day}" min="${min}" max="${today}" onchange="wlSetDay(this.value)" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)"></div>
     <div class="btn-row"><button class="btn" onclick="wlDownload('min')">⬇ Minute by minute</button><button class="btn" onclick="wlDownload('sec')">⬇ Second by second</button></div>
-    <p class="note" style="margin:6px 4px 0">CSV files for Numbers, Excel or Google Sheets. <b>Minute by minute</b>: <i>app_gust_kn</i> is the gust shown here, <i>vesper_highest_hour_kn</i> the Vesper's highest single reading in the hour before, <i>check</i> whether they agree. <b>Second by second</b>: each second's highest and average true wind and the Vesper's apparent wind. True wind is worked out as for the gust (at anchor it's the apparent wind). Every reading as received stays on the Pi, in ~/windlog/data.</p>`;
+    <p class="note" style="margin:6px 4px 0">CSV files for Numbers, Excel or Google Sheets. <b>Minute by minute</b>: <i>app_gust_kn</i> is the gust shown here, <i>vesper_highest_hour_kn</i> the Vesper's highest single reading in the hour before, <i>check</i> whether they agree. <b>Second by second</b>: each second's highest and average true wind and the Vesper's apparent wind. True wind is worked out as for the gust (at anchor it's the apparent wind). Every reading as received stays on the Pi, in /var/lib/windlog.</p>`;
   el.innerHTML = h;
 }
 async function wlDownload(kind) {
