@@ -803,7 +803,8 @@ def main():
                # steady minutes on each tack (twa >= 0 is one, < 0 the other): the
                # port/starboard check means little when one tack has most of them
                "tacks": [sum(1 for s_ in segs if s_["tack"] > 0), sum(1 for s_ in segs if s_["tack"] < 0)]}
-        # every steady minute, for the scatter: [tws, twa, stw, day index, tack]
+        # every steady minute, for the scatter: [tws, twa, stw, day index, tack,
+        # minute of the day (UTC, as the day itself)], so the app can say when a dot was
         di = {d["day"]: i for i, d in enumerate(days)}
         for d in days:
             d["segs"] = 0
@@ -812,7 +813,8 @@ def main():
             if dk in di:
                 days[di[dk]]["segs"] += 1
         pts = segs if len(segs) <= 5000 else [segs[int(i * len(segs) / 5000.0)] for i in range(5000)]
-        out["pts"] = [[round(s_["tws"], 1), round(s_["twa"]), round(s_["stw"], 2), di.get(minute_key(s_["t"])[:10], -1), s_["tack"]] for s_ in pts]
+        out["pts"] = [[round(s_["tws"], 1), round(s_["twa"]), round(s_["stw"], 2), di.get(minute_key(s_["t"])[:10], -1), s_["tack"],
+                       int(s_["t"] // 60) % 1440] for s_ in pts]
         write_json(args.json, out)
     print("\nWrote {} ({}/{} cells measured, {:.0f}th percentile).".format(
         args.out, measured, len(TWS_BINS) * len(TWA_BINS),

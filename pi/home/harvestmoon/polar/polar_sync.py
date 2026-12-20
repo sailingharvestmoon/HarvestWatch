@@ -65,7 +65,7 @@ PERCENTILE = 70
 # can change it (cfg field "since"; "all" for every day).
 LEARN_FROM_DEFAULT = "2026-10-23"
 DAILY_HOUR = 4
-BUILD_VERSION = 10         # bump when polar_build.py changes how it reads the logs: rebuilds at once
+BUILD_VERSION = 11         # bump when polar_build.py changes how it reads the logs: rebuilds at once
 
 
 def log(msg):
