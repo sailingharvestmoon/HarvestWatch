@@ -270,7 +270,7 @@ public class ForecastWidget extends AppWidgetProvider {
             col5.setTextViewText(R.id.dn, x.f.split.containsKey(d.date) ? withStar(x, d.name) : d.name);
             col5.setTextViewText(R.id.emoji, d.emoji);
             if (d.w != null) {
-                col5.setTextViewText(R.id.kn, d.w.first + " " + d.w.hi);
+                col5.setTextViewText(R.id.kn, d.w.first + " " + (d.w.under ? "<" : "") + d.w.hi);
                 col5.setInt(R.id.kn, "setBackgroundResource", band(d.w.hi));
             } else col5.setViewVisibility(R.id.kn, View.GONE);
             col5.setOnClickPendingIntent(R.id.col, openDays(c, 20 + k));

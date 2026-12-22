@@ -50,7 +50,7 @@ final class Forecast {
         StringBuilder sb = new StringBuilder();
         for (String x : p.toLowerCase(Locale.US).split("\\s+to\\s+")) {
             if (sb.length() > 0) sb.append('\u2013');
-            sb.append(x.replace("-", "").replace("north", "N").replace("south", "S").replace("east", "E").replace("west", "W"));
+            sb.append(x.replace("-", "").replaceAll("(north|south|east|west)(?:erly|ern|ward|ly)\\b", "$1").replace("north", "N").replace("south", "S").replace("east", "E").replace("west", "W"));
         }
         return sb.toString();
     }
@@ -61,22 +61,24 @@ final class Forecast {
         StringBuffer sb = new StringBuffer();
         while (m.find()) m.appendReplacement(sb, Matcher.quoteReplacement(abbr(m.group())));
         m.appendTail(sb);
-        return sb.toString().replaceAll("(\\d+) to (\\d+) knots", "$1\u2013$2 kn").replaceAll("around (\\d+) knots", "~$1 kn")
+        return sb.toString().replaceAll("(\\d+) to (\\d+) knots", "$1\u2013$2 kn").replaceAll("around (\\d+) knots", "~$1 kn").replaceAll("(\\d+) knots", "$1 kn")
                 .replaceAll("\\bat (\\d)", "$1");
     }
 
     static final class Wind {
         String dir = "", first = "";    // "SE–S", "SE"
         int lo, hi;
+        boolean under;                  // "less than 10 knots"
         String gust = "", rest = "";
 
         String range() {
+            if (under) return "<" + hi;
             return lo == hi || lo == 0 ? String.valueOf(hi) : lo + "\u2013" + hi;
         }
     }
 
-    private static final Pattern BAH_WIND = Pattern.compile("^(light and variable|" + DIRW
-            + ")(?:\\s+at)?\\s*(?:(\\d+)\\s*to\\s*(\\d+)|around\\s*(\\d+)|(\\d+))?\\s*(?:knots)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BAH_WIND = Pattern.compile("^(light and variable|variable|" + DIRW
+            + ")(?:\\s+at)?\\s*(?:(\\d+)\\s*to\\s*(\\d+)|around\\s*(\\d+)|(\\d+)|(?:less than|below|under)\\s*(\\d+))?\\s*(?:knots)?", Pattern.CASE_INSENSITIVE);
 
     /** "Southeast to south at 20 to 25 knots with gusts to near gale force, becoming southwest late at night." */
     static Wind bahWinds(String t) {
@@ -87,16 +89,23 @@ final class Forecast {
         Wind w = new Wind();
         String a = m.group(2) != null ? m.group(2) : m.group(4) != null ? m.group(4) : m.group(5);
         String b = m.group(3) != null ? m.group(3) : m.group(4) != null ? m.group(4) : m.group(5);
-        if (a == null && !m.group(1).toLowerCase(Locale.US).startsWith("light")) return null;   // a direction with no speed isn't a forecast
+        boolean variable = m.group(1).toLowerCase(Locale.US).matches("(light and )?variable");
+        if (m.group(6) != null) {          // "less than 10 knots"
+            b = m.group(6);
+            w.under = true;
+        }
+        if (b == null && !variable) return null;   // a direction with no speed isn't a forecast
         w.lo = a == null ? 0 : Integer.parseInt(a);
         w.hi = b == null ? 0 : Integer.parseInt(b);
-        String lower = t.toLowerCase(Locale.US);
-        Matcher g = Pattern.compile("gusts? (?:to|of) (\\d+)", Pattern.CASE_INSENSITIVE).matcher(t);
+        // gusts of this wind, not of what it becomes later ("..., becoming NW 15 knots with higher gusts")
+        String first = t.split("(?i),?\\s*\\b(?:becoming|veering|backing)\\b", 2)[0];
+        String lower = first.toLowerCase(Locale.US);
+        Matcher g = Pattern.compile("gusts? (?:to|of) (\\d+)", Pattern.CASE_INSENSITIVE).matcher(first);
         w.gust = lower.contains("near gale") ? "near-gale gusts" : lower.contains("gale force") ? "gale gusts"
                 : lower.contains("higher gusts") ? "higher gusts" : g.find() ? "gusts " + g.group(1) : "";
         String rest = t.substring(m.end()).replaceFirst("(?i)\\s*with (?:higher )?gusts[^,.]*", "").replaceAll("^[,\\s]+|[.\\s]+$", "");
         w.rest = shorten(rest).replaceFirst("(?i)\\.?\\s*Higher gusts near thunderstorms", "");
-        w.dir = m.group(1).toLowerCase(Locale.US).startsWith("light") ? "Var" : abbr(m.group(1));
+        w.dir = variable ? "Var" : abbr(m.group(1));
         w.first = w.dir.split("\u2013")[0];
         return w;
     }
@@ -334,7 +343,8 @@ final class Forecast {
                 d.rain = rainOf(y.optString("rain"));
                 d.emoji = bahEmoji(y.optString("sky"), d.rain, false);
                 d.note = d.w != null ? d.w.rest : "";
-                if (d.w != null || d.rain != null) days.add(d);   // a day with nothing for this region is left out
+                // left out only if there's nothing at all for this region; otherwise shown with what there is
+                if (d.w != null || d.rain != null || !y.optString("sky").trim().isEmpty()) days.add(d);
             }
             if (!days.isEmpty()) return;
         }
