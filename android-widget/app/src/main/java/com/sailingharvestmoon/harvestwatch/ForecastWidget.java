@@ -231,6 +231,12 @@ public class ForecastWidget extends AppWidgetProvider {
             v.setViewVisibility(R.id.chart, View.VISIBLE);
             v.setImageViewBitmap(R.id.chart, chart);
             v.setOnClickPendingIntent(R.id.chart, open(c, "graphs", 6));
+            // say whose chart it is: the cards below are Bahamas Met's, the chart is one model's
+            String briefModel = brief != null ? brief.optString("model", "") : "";
+            v.setViewVisibility(R.id.chart_cap, View.VISIBLE);
+            v.setTextViewText(R.id.chart_cap, "📈 Chart: " + model.toUpperCase(Locale.US) + " model"
+                    + (model.equals(briefModel) ? ", ranked best by Validation" : "")
+                    + (WindChart.hasGusts(fc, model) ? " · line = gusts" : " · gives no gusts"));
         }
 
         // today and tonight
@@ -277,7 +283,7 @@ public class ForecastWidget extends AppWidgetProvider {
             v.addView(R.id.strip, col5);
             k++;
         }
-        v.setTextViewText(R.id.foot_now, (x.f.region != null ? "Bahamas Met forecast" : "From the Daily Briefing")
+        v.setTextViewText(R.id.foot_now, (x.f.region != null ? "Cards and days: Bahamas Met forecast" : "Cards and days: the Daily Briefing")
                 + (x.f.split.isEmpty() ? "" : " · ★ take a closer look (Days)"));
     }
 

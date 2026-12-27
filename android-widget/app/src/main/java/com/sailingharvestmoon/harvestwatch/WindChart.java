@@ -51,6 +51,17 @@ final class WindChart {
         return m != null && m.optBoolean("ok") && m.optJSONObject("h") != null;
     }
 
+    /** Whether the model gives any gust in the chart's 24 hours (AIFS gives none). */
+    static boolean hasGusts(JSONObject fc, String model) {
+        try {
+            JSONArray wg = fc.optJSONObject("models").optJSONObject(model).optJSONObject("h").optJSONArray("wind_gusts_10m");
+            int i0 = firstHour(fc);
+            for (int k = 0; wg != null && i0 >= 0 && k < 24 && i0 + k < wg.length(); k++) if (!wg.isNull(i0 + k)) return true;
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     /** Index of the first forecast hour at or after now (the table's times are local, without a zone). */
     static int firstHour(JSONObject fc) {
         JSONArray t = fc.optJSONArray("time");
