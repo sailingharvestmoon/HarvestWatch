@@ -69,16 +69,19 @@ final class Forecast {
         String dir = "", first = "";    // "SE–S", "SE"
         int lo, hi;
         boolean under;                  // "less than 10 knots"
+        boolean orLess;                 // "10 knots or less"
+        boolean fromModels;             // Bahamas Met gave none: the models' middle
         String gust = "", rest = "";
 
         String range() {
             if (under) return "<" + hi;
+            if (orLess) return "\u2264" + hi;
             return lo == hi || lo == 0 ? String.valueOf(hi) : lo + "\u2013" + hi;
         }
     }
 
     private static final Pattern BAH_WIND = Pattern.compile("^(light and variable|variable|" + DIRW
-            + ")(?:\\s+at)?\\s*(?:(\\d+)\\s*to\\s*(\\d+)|around\\s*(\\d+)|(\\d+)|(?:less than|below|under)\\s*(\\d+))?\\s*(?:knots)?", Pattern.CASE_INSENSITIVE);
+            + ")(?:\\s+at)?\\s*(?:(\\d+)\\s*to\\s*(\\d+)|around\\s*(\\d+)|(\\d+)|(?:less than|below|under)\\s*(\\d+))?\\s*(?:knots)?(\\s*or less)?", Pattern.CASE_INSENSITIVE);
 
     /** "Southeast to south at 20 to 25 knots with gusts to near gale force, becoming southwest late at night." */
     static Wind bahWinds(String t) {
@@ -94,6 +97,7 @@ final class Forecast {
             b = m.group(6);
             w.under = true;
         }
+        if (m.group(7) != null && b != null && a != null && a.equals(b)) w.orLess = true;   // "10 knots or less"
         if (b == null && !variable) return null;   // a direction with no speed isn't a forecast
         w.lo = a == null ? 0 : Integer.parseInt(a);
         w.hi = b == null ? 0 : Integer.parseInt(b);
@@ -263,7 +267,11 @@ final class Forecast {
         if (r.has("max") && !r.isNull("max")) d.temp = r.optInt("max") + "\u00B0";
         if (tw != null) {
             String rest = noDays(tw.rest.replaceAll("(?i)\\s*beginning\\b.*$", ""));
-            if (!twoSentences && w.length > 1 && nw != null && tw != nw)   // changes during the day: say what it is first
+            Matcher until = Pattern.compile("(?i)^(?:by|from|beginning)\\s+(?:the\\s+|in the\\s+)?(morning|afternoon|evening|night)\\b\\s*").matcher(rest);
+            if (!twoSentences && w.length > 1 && nw != null && tw != nw && until.find()) {   // "..., becoming X by Sunday evening"
+                String more = rest.substring(until.end()).replaceAll("^[,\\s]+", "");
+                d.note = nw.dir + " " + nw.range() + " until " + until.group(1).toLowerCase(Locale.US) + (more.isEmpty() ? "" : " · " + more);
+            } else if (!twoSentences && w.length > 1 && nw != null && tw != nw)   // changes during the day: say what it is first
                 d.note = nw.dir + " " + nw.range() + " in the morning" + (rest.isEmpty() ? "" : " · " + rest);
             else d.note = rest;
         }
@@ -279,6 +287,7 @@ final class Forecast {
                 .replaceAll("(?i)\\blate\\s+" + DAYS + "\\s+night\\b", "late at night")
                 .replaceAll("(?i)\\b(by|until|from)\\s+" + DAYS + "\\s+", "$1 ")
                 .replaceAll("(?i)\\b" + DAYS + "\\s+(morning|afternoon|evening|night)\\b", "in the $1")
+                .replaceAll("(?i)\\b(morning|afternoon|evening)\\s+hours\\b", "$1")
                 .replaceAll("(?i)\\s*\\b(?:tonight|overnight)\\b", "")
                 .replaceAll("(?i)\\b" + DAYS + "\\b", "")
                 .replaceAll("\\s+", " ").replaceAll("^[,\\s]+|[,.\\s]+$", "").trim();
@@ -456,13 +465,27 @@ final class Forecast {
                 }
             if (pair != null) why.add(up(pair[0]) + " " + cmp(per.get(pair[0])[1]) + " vs " + up(pair[1]) + " " + cmp(per.get(pair[1])[1]));
             Day bd = byDate.get(e.getKey());
-            if (region != null && bd != null && bd.w != null) {
-                double x = 0, y = 0;
-                for (double[] p : per.values()) {
-                    x += p[2] * Math.sin(Math.toRadians(p[1]));
-                    y += p[2] * Math.cos(Math.toRadians(p[1]));
-                }
-                double all = (Math.toDegrees(Math.atan2(x, y)) + 360) % 360, b = deg(bd.w.first);
+            double vx = 0, vy = 0;
+            for (double[] p : per.values()) {
+                vx += p[2] * Math.sin(Math.toRadians(p[1]));
+                vy += p[2] * Math.cos(Math.toRadians(p[1]));
+            }
+            double all = (Math.toDegrees(Math.atan2(vx, vy)) + 360) % 360;
+            if (region != null && bd != null && bd.w == null) {
+                // Bahamas Met gave no wind for the day ("No data available."): the models' middle instead, marked as such
+                List<Double> means = new ArrayList<>();
+                for (double[] p : per.values()) means.add(p[2]);
+                java.util.Collections.sort(means);
+                Wind w = new Wind();
+                w.dir = w.first = cmp(all);
+                w.lo = (int) Math.round(means.get(means.size() / 2));
+                w.hi = (int) Math.round(med);
+                if (w.lo >= w.hi) w.lo = 0;
+                w.fromModels = true;
+                bd.w = w;
+                bd.note = "no wind from Bahamas Met · the models' middle" + (bd.note.isEmpty() ? "" : " · " + bd.note);
+            } else if (region != null && bd != null && bd.w != null) {
+                double b = deg(bd.w.first);
                 if (!Double.isNaN(b) && angle(all, b) >= 100) why.add("models " + cmp(all) + ", Bahamas Met " + bd.w.first);
                 if (bd.w.hi > 0 && Math.abs(med - bd.w.hi) >= Math.max(8, 0.4 * bd.w.hi))
                     why.add("models " + Math.round(med) + " kn, Bahamas Met " + bd.w.hi);

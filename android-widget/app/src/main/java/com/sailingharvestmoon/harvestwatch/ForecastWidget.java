@@ -243,7 +243,7 @@ public class ForecastWidget extends AppWidgetProvider {
             card.setTextViewText(R.id.emoji, d.emoji);
             if (d.w != null) {
                 card.setImageViewBitmap(R.id.arrow, arrow(d.w.first, 18, x.ink, x.dp));
-                SpannableStringBuilder big = new SpannableStringBuilder(d.w.dir + " " + d.w.range());
+                SpannableStringBuilder big = new SpannableStringBuilder((d.w.fromModels ? "~" : "") + d.w.dir + " " + d.w.range());
                 int s = big.length();
                 big.append(" kn");
                 big.setSpan(new RelativeSizeSpan(0.65f), s, big.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -270,7 +270,7 @@ public class ForecastWidget extends AppWidgetProvider {
             col5.setTextViewText(R.id.dn, x.f.split.containsKey(d.date) ? withStar(x, d.name) : d.name);
             col5.setTextViewText(R.id.emoji, d.emoji);
             if (d.w != null) {
-                col5.setTextViewText(R.id.kn, d.w.first + " " + (d.w.under ? "<" : "") + d.w.hi);
+                col5.setTextViewText(R.id.kn, (d.w.fromModels ? "~" : "") + d.w.first + " " + (d.w.under ? "<" : d.w.orLess ? "\u2264" : "") + d.w.hi);
                 col5.setInt(R.id.kn, "setBackgroundResource", band(d.w.hi));
             } else col5.setViewVisibility(R.id.kn, View.GONE);
             col5.setOnClickPendingIntent(R.id.col, openDays(c, 20 + k));
@@ -300,7 +300,7 @@ public class ForecastWidget extends AppWidgetProvider {
             r.setTextViewText(R.id.emoji, d.emoji);
             if (d.w != null) {
                 r.setImageViewBitmap(R.id.arrow, arrow(d.w.first, 15, x.ink, x.dp));
-                r.setTextViewText(R.id.kn, d.w.dir + " " + d.w.range());
+                r.setTextViewText(R.id.kn, (d.w.fromModels ? "~" : "") + d.w.dir + " " + d.w.range());
                 r.setInt(R.id.kn, "setBackgroundResource", band(d.w.hi));
             } else r.setViewVisibility(R.id.kn, View.GONE);
             if (d.rain != null) r.setTextViewText(R.id.rain, "💧" + d.rain.txt);

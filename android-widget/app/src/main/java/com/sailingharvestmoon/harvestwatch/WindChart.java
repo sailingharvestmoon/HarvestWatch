@@ -92,9 +92,10 @@ final class WindChart {
         float slot = (float) w / n;
 
         double max = 20;
-        for (int k = 0; k < n; k++) {
-            max = Math.max(max, val(ws, i0 + k));
-            max = Math.max(max, val(wg, i0 + k));
+        for (int k = 0; k < n; k++) {      // a model without gusts (AIFS) has nulls: leave them out, or the scale is NaN
+            double s = val(ws, i0 + k), g = val(wg, i0 + k);
+            if (!Double.isNaN(s)) max = Math.max(max, s);
+            if (!Double.isNaN(g)) max = Math.max(max, g);
         }
         max = Math.ceil(max / 5) * 5;
 
